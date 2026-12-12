@@ -14,8 +14,10 @@ from queryloom import (
     Query,
     UnsupportedOperation,
     censys,
+    fofa,
     http,
     leakix,
+    netlas,
     shodan,
     zoomeye,
 )
@@ -120,8 +122,8 @@ def test_errors() -> None:
 
 
 def test_matrix() -> None:
-    engines = (memory, sqlite, shodan, censys, leakix, zoomeye)
-    providers = (shodan, censys, leakix, zoomeye)
+    engines = (memory, sqlite, shodan, censys, leakix, zoomeye, fofa, netlas)
+    providers = (shodan, censys, leakix, zoomeye, fofa, netlas)
     matrix_operations = [
         *((expr.field, expr.op) for expr, _ in CASES),
         (Field.FAVICON_MMH3, Op.EQ),
@@ -133,8 +135,8 @@ def test_matrix() -> None:
         *(set(engine.supports) for engine in engines)
     )
     table = [
-        "| Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye |",
-        "| --- | --- | :---: | :---: | :---: | :---: | :---: |",
+        "| Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye | FOFA | Netlas |",
+        "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for field, op in matrix_operations:
         markers = [

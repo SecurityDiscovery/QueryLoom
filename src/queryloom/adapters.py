@@ -39,6 +39,7 @@ def _unsupported(engine: str, expr: Condition) -> Never:
 
 _KEYWORD_OPS = frozenset({Op.EQ})
 _FUZZY_OPS = frozenset({Op.CONTAINS})
+_TEXT_CONTAINS_OPS = frozenset({Op.EQ, Op.CONTAINS})
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +57,7 @@ class ProviderField:
     value_type: type[str] | type[int]
     key: str | None = None
     text_ops: frozenset[Op] | None = None
+    exact_name: str | None = None
 
     def __post_init__(self) -> None:
         if self.key is not None and (not self.key or "\0" in self.key):
@@ -268,58 +270,68 @@ class LeakIX(_ProviderAdapter):
 
 
 @dataclass(frozen=True, slots=True)
-class _ZoomeyeTerm:
+class _Term:
     field: str
     operator: str
     value: str
 
-    def negate(self) -> _ZoomeyeTerm:
-        return _ZoomeyeTerm(self.field, "!=", self.value)
+    def negate(self) -> _Term:
+        return _Term(self.field, "!=", self.value)
 
     def render(self) -> str:
         return f"{self.field}{self.operator}{self.value}"
 
 
 @dataclass(frozen=True, slots=True)
-class _ZoomeyeGroup:
+class _Group:
     require_all: bool
-    children: tuple[_ZoomeyeTerm | _ZoomeyeGroup, ...]
+    children: tuple[_Term | _Group, ...]
 
     def render(self) -> str:
         operator = " && " if self.require_all else " || "
         return f"({operator.join(child.render() for child in self.children)})"
 
 
-type _ZoomeyeNode = _ZoomeyeTerm | _ZoomeyeGroup
+type _Node = _Term | _Group
 
 
-def _negate_zoomeye(node: _ZoomeyeNode) -> _ZoomeyeNode:
-    if isinstance(node, _ZoomeyeTerm):
+def _negate_terms(node: _Node) -> _Node:
+    if isinstance(node, _Term):
         return node.negate()
-    return _ZoomeyeGroup(
+    return _Group(
         not node.require_all,
-        tuple(_negate_zoomeye(child) for child in node.children),
+        tuple(_negate_terms(child) for child in node.children),
     )
 
 
-class _ZoomeyeQuery(str):
+class _ComparisonAdapter(_ProviderAdapter):
+    """Handles `&&`, `||`, and `!=` dork-style boolean composition."""
+
+    def combine(self, left: str, right: str, *, require_all: bool) -> str:
+        return _FieldQuery(_Group(require_all, (_term_node(left), _term_node(right))))
+
+    def negate(self, child: str) -> str:
+        return _FieldQuery(_negate_terms(_term_node(child)))
+
+
+class _FieldQuery(str):
     """A compiled ZoomEye query that preserves its expression tree."""
 
     __slots__ = ("node",)
-    node: _ZoomeyeNode
+    node: _Node
 
-    def __new__(cls, node: _ZoomeyeNode) -> _ZoomeyeQuery:
+    def __new__(cls, node: _Node) -> _FieldQuery:
         self = super().__new__(cls, node.render())
         self.node = node
         return self
 
 
-def _zoomeye_node(query: str) -> _ZoomeyeNode:
-    assert isinstance(query, _ZoomeyeQuery)
+def _term_node(query: str) -> _Node:
+    assert isinstance(query, _FieldQuery)
     return query.node
 
 
-class ZoomEye(_ProviderAdapter):
+class ZoomEye(_ComparisonAdapter):
     """Compile expressions to ZoomEye AI cyberspace search dork syntax."""
 
     name = "ZoomEye"
@@ -341,23 +353,115 @@ class ZoomEye(_ProviderAdapter):
     def _text(self, target: ProviderField, expr: Condition) -> str:
         assert isinstance(expr.value, str)
         operator = "==" if expr.op is Op.EQ else "="
-        return _ZoomeyeQuery(_ZoomeyeTerm(target.name, operator, _quote(expr.value)))
+        return _FieldQuery(_Term(target.name, operator, _quote(expr.value)))
 
     def _integer(self, target: ProviderField, expr: Condition) -> str:
         assert type(expr.value) is int
         assert expr.op is Op.EQ
-        return _ZoomeyeQuery(_ZoomeyeTerm(target.name, "=", str(expr.value)))
+        return _FieldQuery(_Term(target.name, "=", str(expr.value)))
+
+
+class Fofa(_ComparisonAdapter):
+    """Compile expressions to FOFA asset-search dork syntax."""
+
+    name = "FOFA"
+    _default_fields: ClassVar[Mapping[str, ProviderField]] = {
+        "http.title": ProviderField("title", str),
+        "http.status": ProviderField("status_code", int),
+        "http.server": ProviderField("server", str),
+        "service.product": ProviderField("app", str),
+        "network.hostname": ProviderField("host", str),
+        "tls.cert.subject": ProviderField("cert.subject", str),
+        "tls.cert.issuer": ProviderField("cert.issuer", str),
+        "tls.jarm": ProviderField("jarm", str),
+        "http.favicon.mmh3": ProviderField("icon_hash", int),
+    }
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
+    _integer_ops = frozenset({Op.EQ})
+
+    def _text(self, target: ProviderField, expr: Condition) -> str:
+        assert isinstance(expr.value, str)
+        operator = "==" if expr.op is Op.EQ else "="
+        return _FieldQuery(_Term(target.name, operator, _quote(expr.value)))
+
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
+        assert type(expr.value) is int
+        assert expr.op is Op.EQ
+        return _FieldQuery(_Term(target.name, "=", str(expr.value)))
+
+
+class Netlas(_ProviderAdapter):
+    """Compile expressions to Netlas Lucene-style response queries."""
+
+    name = "Netlas"
+    _default_fields: ClassVar[Mapping[str, ProviderField]] = {
+        "http.title": ProviderField(
+            "http.title",
+            str,
+            text_ops=_TEXT_CONTAINS_OPS,
+            exact_name="http.title.keyword",
+        ),
+        "http.status": ProviderField("http.status_code", int),
+        "http.content_length": ProviderField("http.content_length", int),
+        "http.body_hash.sha256": ProviderField(
+            "http.body_sha256", str, text_ops=_KEYWORD_OPS
+        ),
+        "http.server": ProviderField(
+            "http.headers.server",
+            str,
+            text_ops=_TEXT_CONTAINS_OPS,
+            exact_name="http.headers.server.keyword",
+        ),
+        "service.product": ProviderField(
+            "tag.name",
+            str,
+            text_ops=_TEXT_CONTAINS_OPS,
+            exact_name="tag.name.keyword",
+        ),
+        "network.hostname": ProviderField("host", str, text_ops=_KEYWORD_OPS),
+        "tls.cert.subject": ProviderField(
+            "certificate.subject_dn",
+            str,
+            text_ops=_TEXT_CONTAINS_OPS,
+            exact_name="certificate.subject_dn.keyword",
+        ),
+        "tls.cert.issuer": ProviderField(
+            "certificate.issuer_dn",
+            str,
+            text_ops=_TEXT_CONTAINS_OPS,
+            exact_name="certificate.issuer_dn.keyword",
+        ),
+        "tls.jarm": ProviderField("jarm", str, text_ops=_KEYWORD_OPS),
+    }
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
+    _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
+
+    def _text(self, target: ProviderField, expr: Condition) -> str:
+        assert isinstance(expr.value, str)
+        if expr.op is Op.EQ:
+            field_name = target.exact_name or target.name
+            return f"{field_name}:{_quote(expr.value)}"
+        return f"{target.name}:{_quote(expr.value)}"
+
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
+        assert type(expr.value) is int
+        if expr.op is Op.EQ:
+            return f"{target.name}:{expr.value}"
+        if expr.op is Op.GE:
+            return f"{target.name}:>={expr.value}"
+        return f"{target.name}:<{expr.value}"
 
     def combine(self, left: str, right: str, *, require_all: bool) -> str:
-        return _ZoomeyeQuery(
-            _ZoomeyeGroup(require_all, (_zoomeye_node(left), _zoomeye_node(right)))
-        )
+        operator = " AND " if require_all else " OR "
+        return f"({left}{operator}{right})"
 
     def negate(self, child: str) -> str:
-        return _ZoomeyeQuery(_negate_zoomeye(_zoomeye_node(child)))
+        return f"NOT ({child})"
 
 
 shodan = Shodan()
 censys = Censys()
 leakix = LeakIX()
 zoomeye = ZoomEye()
+fofa = Fofa()
+netlas = Netlas()

@@ -5,9 +5,9 @@
 <h1 align="center">QueryLoom</h1>
 
 <p align="center">
-  <strong>One Python expression. Four search dialects.</strong>
+  <strong>One Python expression. Six search dialects.</strong>
   <br>
-  A preview library for compiling typed queries for Shodan, Censys, LeakIX, and ZoomEye.
+  A preview library for compiling typed queries for Shodan, Censys, LeakIX, ZoomEye, FOFA, and Netlas.
 </p>
 
 <p align="center">
