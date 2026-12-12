@@ -1,0 +1,192 @@
+"""Provider adapter foundations and reusable query rendering."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import ClassVar, Never
+
+from queryloom.model import (
+    Capabilities,
+    Condition,
+    Field,
+    Logic,
+    Op,
+    UnsupportedOperation,
+)
+
+KEYWORD_OPS = frozenset({Op.EQ})
+FUZZY_OPS = frozenset({Op.CONTAINS})
+TEXT_CONTAINS_OPS = frozenset({Op.EQ, Op.CONTAINS})
+
+
+def quote_literal(value: str) -> str:
+    """Quote a literal for provider syntaxes using double-quoted strings."""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def unsupported(engine: str, expr: Condition) -> Never:
+    raise UnsupportedOperation(f"{engine} does not support {expr.field} {expr.op}")
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderField:
+    """A provider-native field name and its native value type.
+
+    The logical field must use the same type; adapters deliberately do not
+    silently convert between string and integer representations. Set `key` for
+    native keyed objects, such as Censys HTTP header entries. `text_ops` can
+    narrow or replace an adapter's default text-operation set for native
+    keyword or fuzzy fields.
+    """
+
+    name: str
+    value_type: type[str] | type[int]
+    key: str | None = None
+    text_ops: frozenset[Op] | None = None
+    exact_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.key is not None and (not self.key or "\0" in self.key):
+            raise ValueError("Provider field keys cannot be empty or contain NUL")
+        if (
+            not self.name
+            or "\0" in self.name
+            or any(char.isspace() for char in self.name)
+        ):
+            raise ValueError(
+                "Provider field names cannot be empty or contain whitespace"
+            )
+        if self.value_type not in (str, int):
+            raise TypeError("Provider field value_type must be str or int")
+
+
+class ProviderAdapter(ABC):
+    name: str
+    _default_fields: ClassVar[Mapping[str, ProviderField]]
+    _text_ops: ClassVar[frozenset[Op]]
+    _integer_ops: ClassVar[frozenset[Op]]
+
+    def __init__(self, fields: Mapping[str, ProviderField] | None = None):
+        self._fields = {**self._default_fields, **(fields or {})}
+        for target in self._fields.values():
+            if target.text_ops is not None and not target.text_ops <= self._text_ops:
+                raise ValueError(
+                    f"{target.name} text_ops are not supported by this adapter"
+                )
+        conditions = {
+            (Field(logical_name, target.value_type), op)
+            for logical_name, target in self._fields.items()
+            for op in (
+                self._text_ops_for(target)
+                if target.value_type is str
+                else self._integer_ops
+            )
+        }
+        self.supports: Capabilities = frozenset({*Logic}) | conditions
+
+    def _text_ops_for(self, target: ProviderField) -> frozenset[Op]:
+        return self._text_ops if target.text_ops is None else target.text_ops
+
+    def condition(self, expr: Condition) -> str:
+        target = self._fields.get(expr.field.value)
+        if target is None or target.value_type is not expr.field.value_type:
+            unsupported(self.name, expr)
+        if target.value_type is str:
+            assert isinstance(expr.value, str)
+            if expr.op not in self._text_ops_for(target):
+                unsupported(self.name, expr)
+            return self._text(target, expr)
+        assert type(expr.value) is int
+        if expr.op not in self._integer_ops:
+            unsupported(self.name, expr)
+        return self._integer(target, expr)
+
+    @abstractmethod
+    def _text(self, target: ProviderField, expr: Condition) -> str: ...
+
+    @abstractmethod
+    def _integer(self, target: ProviderField, expr: Condition) -> str: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ComparisonTerm:
+    field: str
+    operator: str
+    value: str
+
+    def negate(self) -> ComparisonTerm:
+        return ComparisonTerm(self.field, "!=", self.value)
+
+    def render(self) -> str:
+        return f"{self.field}{self.operator}{self.value}"
+
+
+@dataclass(frozen=True, slots=True)
+class ComparisonGroup:
+    require_all: bool
+    children: tuple[ComparisonTerm | ComparisonGroup, ...]
+
+    def render(self) -> str:
+        operator = " && " if self.require_all else " || "
+        return f"({operator.join(child.render() for child in self.children)})"
+
+
+type ComparisonNode = ComparisonTerm | ComparisonGroup
+
+
+class ComparisonQuery(str):
+    """A compiled comparison query that preserves its expression tree."""
+
+    __slots__ = ("node",)
+    node: ComparisonNode
+
+    def __new__(cls, node: ComparisonNode) -> ComparisonQuery:
+        self = super().__new__(cls, node.render())
+        self.node = node
+        return self
+
+
+def comparison_node(query: str) -> ComparisonNode:
+    assert isinstance(query, ComparisonQuery)
+    return query.node
+
+
+def negate_comparison(node: ComparisonNode) -> ComparisonNode:
+    if isinstance(node, ComparisonTerm):
+        return node.negate()
+    return ComparisonGroup(
+        not node.require_all,
+        tuple(negate_comparison(child) for child in node.children),
+    )
+
+
+class ComparisonAdapter(ProviderAdapter):
+    """Render `=`, `==`, `!=`, `&&`, and `||` style query languages."""
+
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
+    _integer_ops = frozenset({Op.EQ})
+
+    def _text(self, target: ProviderField, expr: Condition) -> str:
+        assert isinstance(expr.value, str)
+        operator = "==" if expr.op is Op.EQ else "="
+        return ComparisonQuery(
+            ComparisonTerm(target.name, operator, quote_literal(expr.value))
+        )
+
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
+        assert type(expr.value) is int
+        assert expr.op is Op.EQ
+        return ComparisonQuery(ComparisonTerm(target.name, "=", str(expr.value)))
+
+    def combine(self, left: str, right: str, *, require_all: bool) -> str:
+        return ComparisonQuery(
+            ComparisonGroup(
+                require_all, (comparison_node(left), comparison_node(right))
+            )
+        )
+
+    def negate(self, child: str) -> str:
+        return ComparisonQuery(negate_comparison(comparison_node(child)))

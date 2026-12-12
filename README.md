@@ -5,9 +5,9 @@
 <h1 align="center">QueryLoom</h1>
 
 <p align="center">
-  <strong>One Python expression. Four search dialects.</strong>
+  <strong>One Python expression. Six search dialects.</strong>
   <br>
-  A preview library for compiling typed queries for Shodan, Censys, LeakIX, and ZoomEye.
+  A preview library for compiling typed queries for Shodan, Censys, LeakIX, ZoomEye, FOFA, and Netlas.
 </p>
 
 <p align="center">
@@ -44,10 +44,10 @@ python
 
 With a local checkout, use `uv sync --locked` and `uv run --locked python`.
 
-Compile the same title and status filters for all four providers.
+Compile the same title and status filters for all six providers.
 
 ```python
-from queryloom import Query, censys, http, leakix, shodan, zoomeye
+from queryloom import Query, censys, fofa, http, leakix, netlas, shodan, zoomeye
 
 query = Query().where(
     http.title.contains("Documentation"),
@@ -59,6 +59,8 @@ for name, engine in (
     ("Censys", censys),
     ("LeakIX", leakix),
     ("ZoomEye", zoomeye),
+    ("FOFA", fofa),
+    ("Netlas", netlas),
 ):
     print(f"{name}: {query.compile(engine)}")
 ```
@@ -68,6 +70,8 @@ Shodan: (http.title:"Documentation" http.status:200)
 Censys: (host.services.endpoints.http.html_title=~"Documentation" and host.services.endpoints.http.status_code=200)
 LeakIX: (+(http.title:"Documentation") +(http.status:200))
 ZoomEye: (title="Documentation" && http.header.status_code=200)
+FOFA: (title="Documentation" && status_code=200)
+Netlas: (http.title:"Documentation" AND http.status_code:200)
 ```
 
 Each call to `where()` creates a new query. Commas combine conditions with AND.
@@ -89,9 +93,10 @@ assert exact_title.requirements - shodan.supports == {(Field.TITLE, Op.EQ)}
 
 ## Provider adapters
 
-Use the ready-made `shodan`, `censys`, `leakix`, and `zoomeye` instances, or
-instantiate the `Shodan`, `Censys`, `LeakIX`, and `ZoomEye` classes yourself. The
-Censys adapter emits Censys Query Language (CenQL) for the current Censys Platform. Its default
+Use the ready-made `shodan`, `censys`, `leakix`, `zoomeye`, `fofa`, and `netlas`
+instances, or instantiate the `Shodan`, `Censys`, `LeakIX`, `ZoomEye`, `Fofa`, and
+`Netlas` classes yourself. The Censys adapter emits Censys Query Language (CenQL)
+for the current Censys Platform. Its default
 fields target host records; custom mappings can also target web-property or
 certificate fields. The LeakIX adapter emits YQL using its documented global
 fields.
@@ -106,20 +111,20 @@ turn those field names into expression factories.
 A check mark indicates support. A dash means compilation raises
 `UnsupportedOperation`.
 
-| Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye |
-| --- | --- | :---: | :---: | :---: | :---: | :---: |
-| `http.title` | `equals` | ✓ | — | ✓ | ✓ | ✓ |
-| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `http.title` | `starts_with` | ✓ | — | ✓ | — | — |
-| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ | — |
-| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ | — |
-| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — | ✓ |
-| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — | — |
-| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — | — |
-| Group | `AND` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Group | `OR` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Group | `NOT` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye | FOFA | Netlas |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `http.title` | `equals` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `http.title` | `starts_with` | ✓ | — | ✓ | — | — | — | — |
+| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ | — | — | ✓ |
+| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ | — | — | ✓ |
+| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — | ✓ | ✓ | — |
+| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — | — | — | — |
+| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — | — | — | — |
+| Group | `AND` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Group | `OR` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Group | `NOT` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Status accepts integers from 100 through 599. The expression `http.status != 200`
 requires equality and NOT. Exact equality and substring matching are distinct.
@@ -206,6 +211,35 @@ mapping.
 | `tls.jarm` | `ssl.jarm` |
 | `http.favicon.mmh3` | `iconhash` |
 
+### FOFA
+
+| Logical field | FOFA field |
+| --- | --- |
+| `http.title` | `title` |
+| `http.status` | `status_code` |
+| `http.server` | `server` |
+| `service.product` | `app` |
+| `network.hostname` | `host` |
+| `tls.cert.subject` | `cert.subject` |
+| `tls.cert.issuer` | `cert.issuer` |
+| `tls.jarm` | `jarm` |
+| `http.favicon.mmh3` | `icon_hash` |
+
+### Netlas
+
+| Logical field | Netlas field |
+| --- | --- |
+| `http.title` | `http.title` |
+| `http.status` | `http.status_code` |
+| `http.content_length` | `http.content_length` |
+| `http.body_hash.sha256` | `http.body_sha256` |
+| `http.server` | `http.headers.server` |
+| `service.product` | `tag.name` |
+| `network.hostname` | `host` |
+| `tls.cert.subject` | `certificate.subject_dn` |
+| `tls.cert.issuer` | `certificate.issuer_dn` |
+| `tls.jarm` | `jarm` |
+
 ### Native mapping notes
 
 Censys Platform documents MD5 and SHA-256 favicon hashes, not a
@@ -225,9 +259,9 @@ For Censys Platform favicon searches, define a custom typed field and map it to
 `host.services.endpoints.http.favicons.hash_sha256` as appropriate.
 
 Body hashes are algorithm-specific for the same reason: Shodan exposes
-`http.html_hash`, Censys exposes a SHA-256 body digest, and ZoomEye exposes
-`http.body_hash`, which its query reference documents as MD5. LeakIX documents
-no body-hash field. Censys `http.content_length` maps to body size rather than
+`http.html_hash`, Censys and Netlas expose SHA-256 body digests, and ZoomEye
+exposes MD5 as `http.body_hash`. FOFA and LeakIX do not document a body-hash
+field. Censys `http.content_length` maps to body size rather than
 a `Content-Length` header value. For `http.server`, Censys renders the keyed
 nested `host.services.endpoints.http.headers` condition so only the `Server`
 header is matched.
@@ -286,6 +320,12 @@ Exact matching uses case-sensitive `==`. Groups use `&&` and `||`. It supports
 `!=` rather than a standalone `!`, so QueryLoom expands negated groups with De
 Morgan's laws to valid ZoomEye field negations. ZoomEye does not document
 prefix or numeric-range search conditions, so those operations are rejected.
+
+FOFA dorks use `=` for fuzzy matching and `==` for exact matching. FOFA exposes
+no documented prefix or numeric-range search conditions, so those operations are
+rejected. Netlas follows Lucene-style text and keyword fields: exact text
+matches target its `.keyword` field where available, while quoted text fields
+perform its native tokenized matching. Netlas supports numeric ranges directly.
 
 LeakIX `:=` conditions provide precise text equality, while a quoted field value
 uses its native text matching. Added `+` groups are required for AND, optional
