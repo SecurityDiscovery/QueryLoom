@@ -1,69 +1,60 @@
 # QueryLoom
 
-Build a typed filter once and choose the local execution engine when you compile it.
-Python 3.12+ · No runtime dependencies · Private to SecurityDiscovery
+A typed Python expression library for provider-specific search queries.
+SecurityDiscovery · Private preview · Python 3.12+ · No runtime dependencies
+
+**Current scope** — Build immutable expressions and inspect the operations
+they need. This release has no provider adapters and cannot emit Shodan or
+Censys query strings. It makes no network requests.
 
 ```python
-from queryloom import Query, http, memory, sqlite
+from queryloom import Field, Logic, Op, Query, http
 
 query = Query().where(
     http.title.equals("My exact title"),
     http.status == 200,
 )
 
-matches = query.compile(memory)
-assert matches({"http.title": "My exact title", "http.status": 200})
-
-where, params = query.compile(sqlite)
-assert params == ("My exact title", 200)
+assert query.requirements == {
+    (Field.TITLE, Op.EQ),
+    (Field.STATUS, Op.EQ),
+    Logic.AND,
+}
 ```
 
-With a SQLite connection named `db` and an inventory table containing
-`http_title TEXT` and `http_status INTEGER`, pass the parameters separately.
-
-```python
-rows = db.execute(f"SELECT * FROM inventory WHERE {where}", params)
-```
-
-## Compose filters
-
-Each `where()` adds conditions with AND and returns a new query.
-Use parentheses around comparisons and combine groups with `&`, `|` and `~`.
+Each call to `where()` creates a new query. Commas combine conditions with AND.
+Use `&`, `|` and `~` for grouping, with parentheses around comparisons.
 Python's `and`, `or` and `not` raise a type error on expressions.
 
-```python
-success = Query().where(http.status >= 200, http.status < 300)
-pages = success.where(http.title.starts_with("Docs") | http.title.equals("Home"))
-other = success.where(~http.title.contains("Archive"))
-```
+## Support matrix
 
-## Operation support
+✓ means the core can express the operation. A dash means QueryLoom has
+no implementation for that provider. It says nothing about the provider's
+own capabilities.
 
-| Field | Operation | Memory | SQLite |
-| --- | --- | :---: | :---: |
-| `http.title` | `equals` | ✓ | ✓ |
-| `http.title` | `contains` | ✓ | ✓ |
-| `http.title` | `starts_with` | ✓ | ✓ |
-| `http.status` | `equals` | ✓ | ✓ |
-| `http.status` | `>=` | ✓ | ✓ |
-| `http.status` | `<` | ✓ | ✓ |
+| Expression | Operation | Core | Shodan | Censys |
+| --- | --- | :---: | :---: | :---: |
+| `http.title` | `equals` | ✓ | — | — |
+| `http.title` | `contains` | ✓ | — | — |
+| `http.title` | `starts_with` | ✓ | — | — |
+| `http.status` | `equals` | ✓ | — | — |
+| `http.status` | `>=` | ✓ | — | — |
+| `http.status` | `<` | ✓ | — | — |
+| Group | `AND` | ✓ | — | — |
+| Group | `OR` | ✓ | — | — |
+| Group | `NOT` | ✓ | — | — |
 
-Status accepts integers from 100 through 599. Use `==` for status equality
-and `!=` for negated equality. Text comparisons are case-sensitive and literal.
-Missing, null and mistyped values fail a condition, so its negation matches them.
-Compiling an empty query raises `ValueError`.
+Status accepts integers from 100 through 599. The expression `http.status != 200`
+requires equality and NOT. Exact equality and substring matching are distinct.
 
-## Add a local engine
+## Compatibility checks
 
-Implement the [Engine protocol](src/queryloom/model.py) with the desired output
-type. Give the engine a name and a frozen set of supported `(Field, Op)` pairs.
-Implement `condition`, `combine` and `negate`. Pass the instance directly to
-`query.compile(engine)`. The compiler handles traversal and raises
-`UnsupportedOperation` for any undeclared pair, including inside groups.
-
-See the [local implementations](src/queryloom/engines.py). Add a column here
-and exercise the new engine against the [shared cases](tests/test_query.py).
-Tests check this table against the engines' declarations.
+The caller selects a target by passing an instance of the
+[Engine protocol](src/queryloom/model.py) to `query.compile(engine)`.
+Inspect `query.requirements - engine.supports` to see missing operations
+without compiling. The compiler raises `UnsupportedOperation` before rendering
+if any are missing. Diagnostics omit literal values. An empty query raises
+`ValueError` on compilation.
 
 ## Development
 
@@ -78,4 +69,4 @@ uv run pytest
 uv build
 ```
 
-The repository is private. CI builds distributions locally and has no publishing step.
+CI checks Python 3.12 through 3.15. There is no publishing step.

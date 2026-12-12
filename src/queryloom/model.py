@@ -117,7 +117,23 @@ class UnsupportedOperation(ValueError):
     """The target cannot preserve the requested operation."""
 
 
-type Capabilities = frozenset[tuple[Field, Op]]
+class Logic(StrEnum):
+    AND = "AND"
+    OR = "OR"
+    NOT = "NOT"
+
+
+type Capabilities = frozenset[tuple[Field, Op] | Logic]
+
+
+def _requirements(expr: Expression) -> Capabilities:
+    if isinstance(expr, Condition):
+        return frozenset({(expr.field, expr.op)})
+    if isinstance(expr, Negation):
+        return _requirements(expr.child) | {Logic.NOT}
+    assert isinstance(expr, Junction)
+    join = Logic.AND if expr.require_all else Logic.OR
+    return _requirements(expr.left) | _requirements(expr.right) | {join}
 
 
 class Engine[T](Protocol):
@@ -132,10 +148,6 @@ class Engine[T](Protocol):
 
 def _compile[T](expr: Expression, engine: Engine[T]) -> T:
     if isinstance(expr, Condition):
-        if (expr.field, expr.op) not in engine.supports:
-            raise UnsupportedOperation(
-                f"{engine.name} does not support {expr.field} {expr.op}"
-            )
         return engine.condition(expr)
     if isinstance(expr, Negation):
         return engine.negate(_compile(expr.child, engine))
@@ -162,7 +174,23 @@ class Query:
             expr = clause if expr is None else expr & clause
         return Query(expr)
 
+    @property
+    def requirements(self) -> Capabilities:
+        """Return distinct operations without including literal values."""
+        if self.expression is None:
+            return frozenset()
+        return _requirements(self.expression)
+
     def compile[T](self, engine: Engine[T]) -> T:
         if self.expression is None:
             raise ValueError("Add at least one condition with where()")
+        missing = self.requirements - engine.supports
+        if missing:
+            labels = sorted(
+                item.value if isinstance(item, Logic) else f"{item[0]} {item[1]}"
+                for item in missing
+            )
+            raise UnsupportedOperation(
+                f"{engine.name} does not support {', '.join(labels)}"
+            )
         return _compile(self.expression, engine)

@@ -9,14 +9,14 @@ from queryloom import (
     Condition,
     Expression,
     Field,
+    Logic,
     Op,
     Query,
     UnsupportedOperation,
     http,
-    memory,
-    sqlite,
 )
-from queryloom.engines import Memory
+
+from .reference_engines import Memory, memory, sqlite
 
 ROWS = [
     ("Home", 200),
@@ -86,7 +86,7 @@ def test_reuse() -> None:
 def test_partial_engine() -> None:
     class ExactOnly(Memory):
         name = "Exact"
-        supports = frozenset({(Field.TITLE, Op.EQ)})
+        supports = frozenset({*Logic, (Field.TITLE, Op.EQ)})
 
     query = Query().where(http.title.equals("Home") | ~http.title.contains("x"))
     with pytest.raises(
@@ -118,12 +118,34 @@ def test_errors() -> None:
 def test_matrix() -> None:
     engines = (memory, sqlite)
     covered = {(expr.field, expr.op) for expr, _ in CASES}
-    assert covered == set.union(*(set(engine.supports) for engine in engines))
-    table = ["| Field | Operation | Memory | SQLite |", "| --- | --- | :---: | :---: |"]
+    assert covered | set(Logic) == set.union(
+        *(set(engine.supports) for engine in engines)
+    )
+    table = [
+        "| Expression | Operation | Core | Shodan | Censys |",
+        "| --- | --- | :---: | :---: | :---: |",
+    ]
     for expr, _ in CASES:
-        cells = [
-            "✓" if (expr.field, expr.op) in engine.supports else "—"
-            for engine in engines
-        ]
-        table.append(f"| `{expr.field}` | `{expr.op}` | {' | '.join(cells)} |")
+        table.append(f"| `{expr.field}` | `{expr.op}` | ✓ | — | — |")
+    for op in Logic:
+        table.append(f"| Group | `{op}` | ✓ | — | — |")
     assert "\n".join(table) in (Path(__file__).parents[1] / "README.md").read_text()
+
+
+def test_preflight() -> None:
+    class Limited(Memory):
+        name = "Limited"
+        supports = frozenset({(Field.TITLE, Op.EQ)})
+
+    assert not Query().requirements
+    query = Query().where(http.title.equals("private") | ~(http.status == 200))
+    assert query.requirements - Limited.supports == {
+        Logic.OR,
+        Logic.NOT,
+        (Field.STATUS, Op.EQ),
+    }
+    with pytest.raises(
+        UnsupportedOperation,
+        match=r"^Limited does not support NOT, OR, http\.status equals$",
+    ):
+        query.compile(Limited())

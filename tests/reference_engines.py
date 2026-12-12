@@ -1,9 +1,9 @@
-"""Local engines. Each declares exactly the operations it implements."""
+"""Private test oracles. Each declares exactly the operations it implements."""
 
 from collections.abc import Callable, Mapping
 from typing import ClassVar, NamedTuple
 
-from .model import Capabilities, Condition, Field, Op
+from queryloom import Capabilities, Condition, Field, Logic, Op
 
 type Predicate = Callable[[Mapping[str, object]], bool]
 
@@ -12,6 +12,7 @@ class Memory:
     name = "Memory"
     supports: Capabilities = frozenset(
         {
+            *Logic,
             (Field.TITLE, Op.EQ),
             (Field.TITLE, Op.CONTAINS),
             (Field.TITLE, Op.PREFIX),
@@ -69,7 +70,7 @@ class SQLite:
         (Field.STATUS, Op.GE): "http_status >= ?",
         (Field.STATUS, Op.LT): "http_status < ?",
     }
-    supports = frozenset(_templates)
+    supports: Capabilities = frozenset(_templates) | frozenset(Logic)
 
     def condition(self, expr: Condition) -> SQL:
         template = self._templates[expr.field, expr.op]

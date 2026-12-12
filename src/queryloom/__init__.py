@@ -1,10 +1,10 @@
-from .engines import SQL, Predicate, memory, sqlite
 from .model import (
     Capabilities,
     Condition,
     Engine,
     Expression,
     Field,
+    Logic,
     Op,
     Query,
     UnsupportedOperation,
@@ -12,17 +12,14 @@ from .model import (
 )
 
 __all__ = [
-    "SQL",
     "Capabilities",
     "Condition",
     "Engine",
     "Expression",
     "Field",
+    "Logic",
     "Op",
-    "Predicate",
     "Query",
     "UnsupportedOperation",
     "http",
-    "memory",
-    "sqlite",
 ]
