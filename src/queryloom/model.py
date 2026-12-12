@@ -236,13 +236,20 @@ type Capabilities = frozenset[tuple[Field, Op] | Logic]
 
 
 def _requirements(expr: Expression) -> Capabilities:
-    if isinstance(expr, Condition):
-        return frozenset({(expr.field, expr.op)})
-    if isinstance(expr, Negation):
-        return _requirements(expr.child) | {Logic.NOT}
-    assert isinstance(expr, Junction)
-    join = Logic.AND if expr.require_all else Logic.OR
-    return _requirements(expr.left) | _requirements(expr.right) | {join}
+    requirements: set[tuple[Field, Op] | Logic] = set()
+    pending = [expr]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, Condition):
+            requirements.add((node.field, node.op))
+        elif isinstance(node, Negation):
+            requirements.add(Logic.NOT)
+            pending.append(node.child)
+        else:
+            assert isinstance(node, Junction)
+            requirements.add(Logic.AND if node.require_all else Logic.OR)
+            pending.extend((node.right, node.left))
+    return frozenset(requirements)
 
 
 class Engine[T](Protocol):
@@ -256,16 +263,28 @@ class Engine[T](Protocol):
 
 
 def _compile[T](expr: Expression, engine: Engine[T]) -> T:
-    if isinstance(expr, Condition):
-        return engine.condition(expr)
-    if isinstance(expr, Negation):
-        return engine.negate(_compile(expr.child, engine))
-    assert isinstance(expr, Junction)
-    return engine.combine(
-        _compile(expr.left, engine),
-        _compile(expr.right, engine),
-        require_all=expr.require_all,
-    )
+    pending = [(expr, False)]
+    results: list[T] = []
+    while pending:
+        node, children_compiled = pending.pop()
+        if isinstance(node, Condition):
+            results.append(engine.condition(node))
+        elif isinstance(node, Negation):
+            if children_compiled:
+                results.append(engine.negate(results.pop()))
+            else:
+                pending.extend(((node, True), (node.child, False)))
+        else:
+            assert isinstance(node, Junction)
+            if children_compiled:
+                right = results.pop()
+                left = results.pop()
+                results.append(
+                    engine.combine(left, right, require_all=node.require_all)
+                )
+            else:
+                pending.extend(((node, True), (node.right, False), (node.left, False)))
+    return results.pop()
 
 
 @dataclass(frozen=True, slots=True)

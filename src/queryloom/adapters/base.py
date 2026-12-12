@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import ClassVar, Never
 
@@ -51,14 +51,15 @@ class ProviderField:
     def __post_init__(self) -> None:
         if self.key is not None and (not self.key or "\0" in self.key):
             raise ValueError("Provider field keys cannot be empty or contain NUL")
-        if (
-            not self.name
-            or "\0" in self.name
-            or any(char.isspace() for char in self.name)
-        ):
-            raise ValueError(
-                "Provider field names cannot be empty or contain whitespace"
-            )
+        names = [("names", self.name)]
+        if self.exact_name is not None:
+            names.append(("exact_name", self.exact_name))
+        for label, name in names:
+            if not name or "\0" in name or any(char.isspace() for char in name):
+                raise ValueError(
+                    f"Provider field {label} cannot be empty or contain "
+                    "whitespace or NUL"
+                )
         if self.value_type not in (str, int):
             raise TypeError("Provider field value_type must be str or int")
 
@@ -116,25 +117,81 @@ class ComparisonTerm:
     field: str
     operator: str
     value: str
+    negated: bool = False
 
     def negate(self) -> ComparisonTerm:
-        return ComparisonTerm(self.field, "!=", self.value)
+        return ComparisonTerm(self.field, self.operator, self.value, not self.negated)
 
-    def render(self) -> str:
-        return f"{self.field}{self.operator}{self.value}"
+    def render(self, inverted: bool = False) -> str:
+        operator = "!=" if self.negated != inverted else self.operator
+        return f"{self.field}{operator}{self.value}"
 
 
 @dataclass(frozen=True, slots=True)
 class ComparisonGroup:
     require_all: bool
-    children: tuple[ComparisonTerm | ComparisonGroup, ...]
+    left: ComparisonNode
+    right: ComparisonNode
+    negated: bool = False
+
+    def negate(self) -> ComparisonGroup:
+        return ComparisonGroup(
+            self.require_all, self.left, self.right, not self.negated
+        )
 
     def render(self) -> str:
-        operator = " && " if self.require_all else " || "
-        return f"({operator.join(child.render() for child in self.children)})"
+        parts: list[str] = []
+        pending: list[str | tuple[ComparisonNode, bool]] = [(self, False)]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            node, inverted = item
+            if isinstance(node, ComparisonTerm):
+                parts.append(node.render(inverted))
+                continue
+            # De Morgan's laws flip both the join and the children's polarity.
+            inverted ^= node.negated
+            operator = " && " if node.require_all != inverted else " || "
+            parts.append("(")
+            pending.extend(
+                (")", (node.right, inverted), operator, (node.left, inverted))
+            )
+        return "".join(parts)
 
 
 type ComparisonNode = ComparisonTerm | ComparisonGroup
+type ComparisonRecord = ComparisonTerm | tuple[bool, bool]
+
+
+def _comparison_records(root: ComparisonNode) -> list[ComparisonRecord]:
+    # Store the tree as a flat preorder sequence so pickle can handle deep groups.
+    records: list[ComparisonRecord] = []
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ComparisonTerm):
+            records.append(node)
+        else:
+            records.append((node.require_all, node.negated))
+            pending.extend((node.right, node.left))
+    return records
+
+
+def _restore_comparison_query(
+    cls: type[ComparisonQuery], records: list[ComparisonRecord], rendered: str
+) -> ComparisonQuery:
+    nodes: list[ComparisonNode] = []
+    for record in reversed(records):
+        if isinstance(record, ComparisonTerm):
+            nodes.append(record)
+        else:
+            require_all, negated = record
+            left = nodes.pop()
+            right = nodes.pop()
+            nodes.append(ComparisonGroup(require_all, left, right, negated))
+    return cls(nodes.pop(), rendered)
 
 
 class ComparisonQuery(str):
@@ -143,24 +200,29 @@ class ComparisonQuery(str):
     __slots__ = ("node",)
     node: ComparisonNode
 
-    def __new__(cls, node: ComparisonNode) -> ComparisonQuery:
-        self = super().__new__(cls, node.render())
+    def __new__(
+        cls, node: ComparisonNode, rendered: str | None = None
+    ) -> ComparisonQuery:
+        self = super().__new__(cls, node.render() if rendered is None else rendered)
         self.node = node
         return self
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        Callable[[type[ComparisonQuery], list[ComparisonRecord], str], ComparisonQuery],
+        tuple[type[ComparisonQuery], list[ComparisonRecord], str],
+    ]:
+        return _restore_comparison_query, (
+            type(self),
+            _comparison_records(self.node),
+            str(self),
+        )
 
 
 def comparison_node(query: str) -> ComparisonNode:
     assert isinstance(query, ComparisonQuery)
     return query.node
-
-
-def negate_comparison(node: ComparisonNode) -> ComparisonNode:
-    if isinstance(node, ComparisonTerm):
-        return node.negate()
-    return ComparisonGroup(
-        not node.require_all,
-        tuple(negate_comparison(child) for child in node.children),
-    )
 
 
 class ComparisonAdapter(ProviderAdapter):
@@ -182,11 +244,11 @@ class ComparisonAdapter(ProviderAdapter):
         return ComparisonQuery(ComparisonTerm(target.name, "=", str(expr.value)))
 
     def combine(self, left: str, right: str, *, require_all: bool) -> str:
+        operator = " && " if require_all else " || "
         return ComparisonQuery(
-            ComparisonGroup(
-                require_all, (comparison_node(left), comparison_node(right))
-            )
+            ComparisonGroup(require_all, comparison_node(left), comparison_node(right)),
+            f"({left}{operator}{right})",
         )
 
     def negate(self, child: str) -> str:
-        return ComparisonQuery(negate_comparison(comparison_node(child)))
+        return ComparisonQuery(comparison_node(child).negate())
