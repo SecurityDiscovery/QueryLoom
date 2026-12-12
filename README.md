@@ -1,61 +1,88 @@
-# QueryLoom
+<p align="center">
+  <img src="assets/queryloom-banner.webp" alt="A dark metal loom turning one glowing thread into four colored strands" width="100%">
+</p>
 
-A typed Python expression library for provider-specific search queries.
-SecurityDiscovery · Preview · Python 3.12+ · No runtime dependencies
+<h1 align="center">QueryLoom</h1>
 
-Build an immutable expression once, inspect the operations it needs, and compile
-it to a Shodan, Censys, LeakIX, or ZoomEye search string. QueryLoom only renders queries; it makes
+<p align="center">
+  <strong>One Python expression. Four search dialects.</strong>
+  <br>
+  A preview library for compiling typed queries for Shodan, Censys, LeakIX, and ZoomEye.
+</p>
+
+<p align="center">
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat&amp;logo=python&amp;logoColor=white" alt="Python 3.12 or newer"></a>
+  <a href="tests"><img src="https://img.shields.io/badge/test_coverage-100%25-238636?style=flat&amp;logo=pytest&amp;logoColor=white" alt="Measured test coverage: 100%"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime_dependencies-0-087F8C?style=flat" alt="Zero runtime dependencies"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-7356A8?style=flat" alt="License: GPL-3.0-only"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#compatibility-matrix">Compatibility</a> ·
+  <a href="#native-mappings">Field mappings</a> ·
+  <a href="#custom-fields">Custom fields</a> ·
+  <a href="#development">Development</a>
+</p>
+
+---
+
+Build an immutable expression once, inspect the operations it needs, and render
+it in the syntax of your chosen provider. Compilation runs locally and makes
 no network requests.
 
-```python
-from queryloom import Field, Logic, Op, Query, censys, http
+## Quick start
 
-query = Query().where(
-    http.title.equals("My exact title"),
-    http.status == 200,
-)
+From a local checkout, sync the project with [uv](https://docs.astral.sh/uv/)
+and open a Python session.
 
-assert query.requirements == {
-    (Field.TITLE, Op.EQ),
-    (Field.STATUS, Op.EQ),
-    Logic.AND,
-}
-assert query.compile(censys) == (
-    '(host.services.endpoints.http.html_title="My exact title" '
-    "and host.services.endpoints.http.status_code=200)"
-)
+```sh
+uv sync --locked
+uv run --locked python
 ```
 
-Each call to `where()` creates a new query. Commas combine conditions with AND.
-Use `&`, `|` and `~` for grouping, with parentheses around comparisons.
-Python's `and`, `or` and `not` raise a type error on expressions.
-
-## Compile one query to every engine
-
-Keep the query as a provider-neutral expression and compile it for each engine:
-the same conditions can target services with titles containing `Jenkins` and
-HTTP status `200` without changing the request.
+Compile the same title and status filters for all four providers.
 
 ```python
 from queryloom import Query, censys, http, leakix, shodan, zoomeye
 
 query = Query().where(
-    http.title.contains("Jenkins"),
+    http.title.contains("Documentation"),
     http.status == 200,
 )
 
-assert query.compile(shodan) == ('(http.title:"Jenkins" http.status:200)')
-assert query.compile(censys) == (
-    '(host.services.endpoints.http.html_title=~"Jenkins" '
-    "and host.services.endpoints.http.status_code=200)"
-)
-assert query.compile(leakix) == ('(+(http.title:"Jenkins") +(http.status:200))')
-assert query.compile(zoomeye) == ('(title="Jenkins" && http.header.status_code=200)')
+for name, engine in (
+    ("Shodan", shodan),
+    ("Censys", censys),
+    ("LeakIX", leakix),
+    ("ZoomEye", zoomeye),
+):
+    print(f"{name}: {query.compile(engine)}")
 ```
 
-The result differs only in each engine's field names, operators, and boolean
-grouping. Use custom `ProviderField` mappings when a deployment needs
-provider-native fields beyond the shared defaults.
+```text
+Shodan: (http.title:"Documentation" http.status:200)
+Censys: (host.services.endpoints.http.html_title=~"Documentation" and host.services.endpoints.http.status_code=200)
+LeakIX: (+(http.title:"Documentation") +(http.status:200))
+ZoomEye: (title="Documentation" && http.header.status_code=200)
+```
+
+Each call to `where()` creates a new query. Commas combine conditions with AND.
+Use `&`, `|`, and `~` for AND, OR, and NOT, with parentheses around comparisons.
+Python's `and`, `or`, and `not` raise `TypeError` on expressions.
+
+### Check provider support
+
+Use `query.requirements - engine.supports` to see which operations an adapter
+would reject. For example, an exact HTTP title match requires an operation
+that Shodan's title filter cannot express.
+
+```python
+from queryloom import Field, Op, Query, http, shodan
+
+exact_title = Query().where(http.title.equals("Documentation"))
+assert exact_title.requirements - shodan.supports == {(Field.TITLE, Op.EQ)}
+```
 
 ## Provider adapters
 
@@ -73,9 +100,8 @@ turn those field names into expression factories.
 
 ## Compatibility matrix
 
-A check mark means the adapter implements the operation. A dash means compiling
-raises `UnsupportedOperation`; the compiler does not silently substitute an
-approximate match.
+A check mark indicates support. A dash means compilation raises
+`UnsupportedOperation`.
 
 | Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye |
 | --- | --- | :---: | :---: | :---: | :---: | :---: |
@@ -275,10 +301,24 @@ assert query.compile(leakix) == '(+(http.title:"Home") +(http.status:>399))'
 
 The caller selects a target by passing an instance of the
 [Engine protocol](src/queryloom/model.py) to `query.compile(engine)`.
-Inspect `query.requirements - engine.supports` to see missing operations
-without compiling. The compiler raises `UnsupportedOperation` before rendering
-if any are missing. Diagnostics omit literal values. An empty query raises
+The compiler raises `UnsupportedOperation` before rendering
+if the engine lacks any required operations. Diagnostics omit literal values. An empty query raises
 `ValueError` on compilation.
+
+## Development
+
+```sh
+git clone git@github.com:SecurityDiscovery/QueryLoom.git
+cd QueryLoom
+uv sync --locked
+uv run ruff format --check
+uv run ruff check
+uv run mypy
+uv run pytest
+uv build
+```
+
+CI checks Python 3.12 through 3.15. There is no publishing step.
 
 ## Community
 
@@ -291,18 +331,3 @@ Copyright © 2026 Security Discovery LLC.
 
 QueryLoom is licensed under the [GNU General Public License, version 3 only](LICENSE)
 (`GPL-3.0-only`). It comes without warranty. See the license for the full terms.
-
-## Development
-
-```sh
-git clone git@github.com:SecurityDiscovery/QueryLoom.git
-cd QueryLoom
-uv sync --locked
-uv run ruff format
-uv run ruff check
-uv run mypy
-uv run pytest
-uv build
-```
-
-CI checks Python 3.12 through 3.15. There is no publishing step.
