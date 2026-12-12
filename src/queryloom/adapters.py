@@ -35,18 +35,29 @@ def _unsupported(engine: str, expr: Condition) -> Never:
     raise UnsupportedOperation(f"{engine} does not support {expr.field} {expr.op}")
 
 
+_KEYWORD_OPS = frozenset({Op.EQ})
+_FUZZY_OPS = frozenset({Op.CONTAINS})
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderField:
     """A provider-native field name and its native value type.
 
     The logical field must use the same type; adapters deliberately do not
-    silently convert between string and integer representations.
+    silently convert between string and integer representations. Set `key` for
+    native keyed objects, such as Censys HTTP header entries. `text_ops` can
+    narrow or replace an adapter's default text-operation set for native
+    keyword or fuzzy fields.
     """
 
     name: str
     value_type: type[str] | type[int]
+    key: str | None = None
+    text_ops: frozenset[Op] | None = None
 
     def __post_init__(self) -> None:
+        if self.key is not None and (not self.key or "\0" in self.key):
+            raise ValueError("Provider field keys cannot be empty or contain NUL")
         if (
             not self.name
             or "\0" in self.name
@@ -67,14 +78,24 @@ class _ProviderAdapter(ABC):
 
     def __init__(self, fields: Mapping[str, ProviderField] | None = None):
         self._fields = {**self._default_fields, **(fields or {})}
+        for target in self._fields.values():
+            if target.text_ops is not None and not target.text_ops <= self._text_ops:
+                raise ValueError(
+                    f"{target.name} text_ops are not supported by this adapter"
+                )
         conditions = {
             (Field(logical_name, target.value_type), op)
             for logical_name, target in self._fields.items()
             for op in (
-                self._text_ops if target.value_type is str else self._integer_ops
+                self._text_ops_for(target)
+                if target.value_type is str
+                else self._integer_ops
             )
         }
         self.supports: Capabilities = frozenset({*Logic}) | conditions
+
+    def _text_ops_for(self, target: ProviderField) -> frozenset[Op]:
+        return self._text_ops if target.text_ops is None else target.text_ops
 
     def condition(self, expr: Condition) -> str:
         target = self._fields.get(expr.field.value)
@@ -82,15 +103,19 @@ class _ProviderAdapter(ABC):
             _unsupported(self.name, expr)
         if target.value_type is str:
             assert isinstance(expr.value, str)
-            return self._text(target.name, expr)
+            if expr.op not in self._text_ops_for(target):
+                _unsupported(self.name, expr)
+            return self._text(target, expr)
         assert type(expr.value) is int
-        return self._integer(target.name, expr)
+        if expr.op not in self._integer_ops:
+            _unsupported(self.name, expr)
+        return self._integer(target, expr)
 
     @abstractmethod
-    def _text(self, target: str, expr: Condition) -> str: ...
+    def _text(self, target: ProviderField, expr: Condition) -> str: ...
 
     @abstractmethod
-    def _integer(self, target: str, expr: Condition) -> str: ...
+    def _integer(self, target: ProviderField, expr: Condition) -> str: ...
 
 
 class Shodan(_ProviderAdapter):
@@ -102,28 +127,34 @@ class Shodan(_ProviderAdapter):
 
     name = "Shodan"
     _default_fields: ClassVar[Mapping[str, ProviderField]] = {
-        "http.title": ProviderField("http.title", str),
+        "http.title": ProviderField("http.title", str, text_ops=_FUZZY_OPS),
         "http.status": ProviderField("http.status", int),
+        "http.body_hash.mmh3": ProviderField("http.html_hash", int),
+        "service.product": ProviderField("product", str, text_ops=_KEYWORD_OPS),
+        "network.hostname": ProviderField("hostname", str, text_ops=_KEYWORD_OPS),
+        "tls.cert.subject": ProviderField(
+            "ssl.cert.subject", str, text_ops=_KEYWORD_OPS
+        ),
+        "tls.cert.issuer": ProviderField("ssl.cert.issuer", str, text_ops=_KEYWORD_OPS),
+        "tls.jarm": ProviderField("ssl.jarm", str, text_ops=_KEYWORD_OPS),
         "http.favicon.mmh3": ProviderField("http.favicon.hash", int),
     }
-    _text_ops = frozenset({Op.CONTAINS})
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
 
-    def _text(self, target: str, expr: Condition) -> str:
-        if expr.op is Op.CONTAINS:
-            assert isinstance(expr.value, str)
-            return f"{target}:{_quote(expr.value)}"
-        _unsupported(self.name, expr)
+    def _text(self, target: ProviderField, expr: Condition) -> str:
+        assert expr.op in (Op.EQ, Op.CONTAINS)
+        assert isinstance(expr.value, str)
+        return f"{target.name}:{_quote(expr.value)}"
 
-    def _integer(self, target: str, expr: Condition) -> str:
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
         assert type(expr.value) is int
+        assert expr.op in self._integer_ops
         if expr.op is Op.EQ:
-            return f"{target}:{expr.value}"
+            return f"{target.name}:{expr.value}"
         if expr.op is Op.GE:
-            return f"{target}:>{expr.value - 1}"
-        if expr.op is Op.LT:
-            return f"{target}:<{expr.value}"
-        _unsupported(self.name, expr)
+            return f"{target.name}:>{expr.value - 1}"
+        return f"{target.name}:<{expr.value}"
 
     def combine(self, left: str, right: str, *, require_all: bool) -> str:
         if require_all:
@@ -141,29 +172,47 @@ class Censys(_ProviderAdapter):
     _default_fields: ClassVar[Mapping[str, ProviderField]] = {
         "http.title": ProviderField("host.services.endpoints.http.html_title", str),
         "http.status": ProviderField("host.services.endpoints.http.status_code", int),
+        "http.content_length": ProviderField(
+            "host.services.endpoints.http.body_size", int
+        ),
+        "http.body_hash.sha256": ProviderField(
+            "host.services.endpoints.http.body_hash_sha256", str
+        ),
+        "http.server": ProviderField(
+            "host.services.endpoints.http.headers", str, key="Server"
+        ),
+        "service.product": ProviderField("host.services.software.product", str),
+        "network.hostname": ProviderField("host.dns.names", str),
+        "tls.cert.subject": ProviderField("host.services.cert.parsed.subject_dn", str),
+        "tls.cert.issuer": ProviderField("host.services.cert.parsed.issuer_dn", str),
+        "tls.jarm": ProviderField("host.services.jarm.fingerprint", str),
     }
     _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.PREFIX})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
 
-    def _text(self, target: str, expr: Condition) -> str:
+    def _text(self, target: ProviderField, expr: Condition) -> str:
+        assert isinstance(expr.value, str)
+        if target.key is not None:
+            return f"{target.name}:(key={_quote(target.key)} and {self._text_match('value', expr)})"
+        return self._text_match(target.name, expr)
+
+    def _text_match(self, target: str, expr: Condition) -> str:
         assert isinstance(expr.value, str)
         if expr.op is Op.EQ:
             return f"{target}={_quote(expr.value)}"
         if expr.op is Op.CONTAINS:
             return f"{target}=~{_censys_regex(expr.value)}"
-        if expr.op is Op.PREFIX:
-            return f"{target}=~{_censys_regex(expr.value, prefix=True)}"
-        _unsupported(self.name, expr)
+        assert expr.op is Op.PREFIX
+        return f"{target}=~{_censys_regex(expr.value, prefix=True)}"
 
-    def _integer(self, target: str, expr: Condition) -> str:
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
         assert type(expr.value) is int
+        assert expr.op in self._integer_ops
         if expr.op is Op.EQ:
-            return f"{target}={expr.value}"
+            return f"{target.name}={expr.value}"
         if expr.op is Op.GE:
-            return f'{target}>="{expr.value}"'
-        if expr.op is Op.LT:
-            return f'{target}<"{expr.value}"'
-        _unsupported(self.name, expr)
+            return f'{target.name}>="{expr.value}"'
+        return f'{target.name}<"{expr.value}"'
 
     def combine(self, left: str, right: str, *, require_all: bool) -> str:
         op = "and" if require_all else "or"
@@ -180,27 +229,32 @@ class LeakIX(_ProviderAdapter):
     _default_fields: ClassVar[Mapping[str, ProviderField]] = {
         "http.title": ProviderField("http.title", str),
         "http.status": ProviderField("http.status", int),
+        "http.content_length": ProviderField("http.length", int),
+        "http.server": ProviderField("http.header.server", str),
+        "service.product": ProviderField("service.software.name", str),
+        "network.hostname": ProviderField("host", str),
+        "tls.cert.subject": ProviderField("ssl.certificate.cn", str),
+        "tls.cert.issuer": ProviderField("ssl.certificate.issuer_name", str),
+        "tls.jarm": ProviderField("ssl.jarm", str),
     }
     _text_ops = frozenset({Op.EQ, Op.CONTAINS})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
 
-    def _text(self, target: str, expr: Condition) -> str:
+    def _text(self, target: ProviderField, expr: Condition) -> str:
         assert isinstance(expr.value, str)
         if expr.op is Op.EQ:
-            return f"{target}:={_quote(expr.value)}"
-        if expr.op is Op.CONTAINS:
-            return f"{target}:{_quote(expr.value)}"
-        _unsupported(self.name, expr)
+            return f"{target.name}:={_quote(expr.value)}"
+        assert expr.op is Op.CONTAINS
+        return f"{target.name}:{_quote(expr.value)}"
 
-    def _integer(self, target: str, expr: Condition) -> str:
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
         assert type(expr.value) is int
+        assert expr.op in self._integer_ops
         if expr.op is Op.EQ:
-            return f"{target}:{expr.value}"
+            return f"{target.name}:{expr.value}"
         if expr.op is Op.GE:
-            return f"{target}:>{expr.value - 1}"
-        if expr.op is Op.LT:
-            return f"{target}:<{expr.value}"
-        _unsupported(self.name, expr)
+            return f"{target.name}:>{expr.value - 1}"
+        return f"{target.name}:<{expr.value}"
 
     def combine(self, left: str, right: str, *, require_all: bool) -> str:
         if require_all:

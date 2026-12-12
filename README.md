@@ -44,13 +44,46 @@ Fields are typed descriptors rather than an enum allow-list. `Field.TITLE` and
 can define any additional integer field. The `text()` and `integer()` helpers
 turn those field names into expression factories.
 
-The default shared fields map as follows:
+The native mappings are:
 
-| Logical field | Type | Shodan | Censys | LeakIX |
-| --- | --- | --- | --- | --- |
-| `http.title` | string | `http.title` | `host.services.endpoints.http.html_title` | `http.title` |
-| `http.status` | integer | `http.status` | `host.services.endpoints.http.status_code` | `http.status` |
-| `http.favicon.mmh3` | integer | `http.favicon.hash` | — | — |
+| Engine | Logical field | Type | Engine field |
+| --- | --- | --- | --- |
+| Shodan | `http.title` | string | `http.title` |
+| Shodan | `http.status` | integer | `http.status` |
+| Shodan | `http.content_length` | integer | — |
+| Shodan | `http.body_hash.mmh3` | integer | `http.html_hash` |
+| Shodan | `http.body_hash.sha256` | string | — |
+| Shodan | `http.server` | string | — |
+| Shodan | `service.product` | string | `product` |
+| Shodan | `network.hostname` | string | `hostname` |
+| Shodan | `tls.cert.subject` | string | `ssl.cert.subject` |
+| Shodan | `tls.cert.issuer` | string | `ssl.cert.issuer` |
+| Shodan | `tls.jarm` | string | `ssl.jarm` |
+| Shodan | `http.favicon.mmh3` | integer | `http.favicon.hash` |
+| Censys | `http.title` | string | `host.services.endpoints.http.html_title` |
+| Censys | `http.status` | integer | `host.services.endpoints.http.status_code` |
+| Censys | `http.content_length` | integer | `host.services.endpoints.http.body_size` |
+| Censys | `http.body_hash.mmh3` | integer | — |
+| Censys | `http.body_hash.sha256` | string | `host.services.endpoints.http.body_hash_sha256` |
+| Censys | `http.server` | string | keyed `host.services.endpoints.http.headers` |
+| Censys | `service.product` | string | `host.services.software.product` |
+| Censys | `network.hostname` | string | `host.dns.names` |
+| Censys | `tls.cert.subject` | string | `host.services.cert.parsed.subject_dn` |
+| Censys | `tls.cert.issuer` | string | `host.services.cert.parsed.issuer_dn` |
+| Censys | `tls.jarm` | string | `host.services.jarm.fingerprint` |
+| Censys | `http.favicon.mmh3` | integer | — |
+| LeakIX | `http.title` | string | `http.title` |
+| LeakIX | `http.status` | integer | `http.status` |
+| LeakIX | `http.content_length` | integer | `http.length` |
+| LeakIX | `http.body_hash.mmh3` | integer | — |
+| LeakIX | `http.body_hash.sha256` | string | — |
+| LeakIX | `http.server` | string | `http.header.server` |
+| LeakIX | `service.product` | string | `service.software.name` |
+| LeakIX | `network.hostname` | string | `host` |
+| LeakIX | `tls.cert.subject` | string | `ssl.certificate.cn` |
+| LeakIX | `tls.cert.issuer` | string | `ssl.certificate.issuer_name` |
+| LeakIX | `tls.jarm` | string | `ssl.jarm` |
+| LeakIX | `http.favicon.mmh3` | integer | — |
 
 Censys Platform documents MD5 and SHA-256 favicon hashes, not a
 Shodan-compatible MMH3 field. Censys therefore rejects `http.favicon.mmh3`
@@ -68,12 +101,21 @@ For Censys Platform favicon searches, define a custom typed field and map it to
 `host.services.endpoints.http.favicons.hash_md5` or
 `host.services.endpoints.http.favicons.hash_sha256` as appropriate.
 
+Body hashes are algorithm-specific for the same reason: Shodan exposes
+`http.html_hash`, while Censys exposes a SHA-256 body digest. LeakIX documents
+no body-hash field. Censys `http.content_length` maps to body size rather than
+a `Content-Length` header value. For `http.server`, Censys renders the keyed
+nested `host.services.endpoints.http.headers` condition so only the `Server`
+header is matched.
+
 ### Custom fields
 
 Pass additional `ProviderField` mappings when constructing an adapter. A native
 field's type must match the logical expression's type; adapters never silently
 convert integer and string representations. Custom mappings augment the defaults,
-and a mapping with the same logical name can override a default.
+and a mapping with the same logical name can override a default. For keyed native
+objects, set `key`, as in
+`ProviderField("host.services.endpoints.http.headers", str, key="Server")`.
 
 ```python
 from queryloom import Censys, ProviderField, Query, Shodan, integer, text
@@ -103,8 +145,11 @@ expressions. CenQL regex matches are unanchored by default; prefix matching adds
 `^` at the start. Integer range bounds are quoted as required by CenQL.
 
 Shodan title filters support text containment but cannot preserve exact-title or
-prefix matching, so those operations are rejected. Shodan `>=` ranges use an
-exclusive lower bound: for example, `http.status >= 400` becomes
+prefix matching, so those operations are rejected. Native keyword-like fields
+such as product, hostname, TLS identifiers, and JARM support exact equality.
+`ProviderField.text_ops` records both kinds of native matching behavior for
+custom fields and is validated against the adapter's syntax. Shodan `>=` ranges
+use an exclusive lower bound: for example, `http.status >= 400` becomes
 `http.status:>399`. Shodan's `OR` operator requires a Corporate or Enterprise
 plan, as documented by Shodan.
 

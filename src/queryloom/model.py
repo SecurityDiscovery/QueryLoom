@@ -16,6 +16,15 @@ class Field:
 
     TITLE: ClassVar[Field]
     STATUS: ClassVar[Field]
+    CONTENT_LENGTH: ClassVar[Field]
+    BODY_HASH_MMH3: ClassVar[Field]
+    BODY_HASH_SHA256: ClassVar[Field]
+    SERVER: ClassVar[Field]
+    PRODUCT: ClassVar[Field]
+    HOSTNAME: ClassVar[Field]
+    TLS_CERT_SUBJECT: ClassVar[Field]
+    TLS_CERT_ISSUER: ClassVar[Field]
+    TLS_JARM: ClassVar[Field]
     FAVICON_MMH3: ClassVar[Field]
 
     def __post_init__(self) -> None:
@@ -34,6 +43,15 @@ class Field:
 
 Field.TITLE = Field("http.title", str)
 Field.STATUS = Field("http.status", int)
+Field.CONTENT_LENGTH = Field("http.content_length", int)
+Field.BODY_HASH_MMH3 = Field("http.body_hash.mmh3", int)
+Field.BODY_HASH_SHA256 = Field("http.body_hash.sha256", str)
+Field.SERVER = Field("http.server", str)
+Field.PRODUCT = Field("service.product", str)
+Field.HOSTNAME = Field("network.hostname", str)
+Field.TLS_CERT_SUBJECT = Field("tls.cert.subject", str)
+Field.TLS_CERT_ISSUER = Field("tls.cert.issuer", str)
+Field.TLS_JARM = Field("tls.jarm", str)
 Field.FAVICON_MMH3 = Field("http.favicon.mmh3", int)
 
 
@@ -163,10 +181,42 @@ class _HttpFavicon:
     mmh3 = IntegerField(Field.FAVICON_MMH3)
 
 
-class http:
+class _BodyHash:
+    mmh3 = IntegerField(Field.BODY_HASH_MMH3)
+    sha256 = TextField(Field.BODY_HASH_SHA256)
+
+
+class _Http:
     title = TextField(Field.TITLE)
     status = IntegerField(Field.STATUS)
+    content_length = IntegerField(Field.CONTENT_LENGTH)
+    body_hash = _BodyHash()
+    server = TextField(Field.SERVER)
     favicon = _HttpFavicon()
+
+
+class _Service:
+    product = TextField(Field.PRODUCT)
+
+
+class _Network:
+    hostname = TextField(Field.HOSTNAME)
+
+
+class _TlsCert:
+    subject = TextField(Field.TLS_CERT_SUBJECT)
+    issuer = TextField(Field.TLS_CERT_ISSUER)
+
+
+class _Tls:
+    cert = _TlsCert()
+    jarm = TextField(Field.TLS_JARM)
+
+
+http = _Http()
+service = _Service()
+network = _Network()
+tls = _Tls()
 
 
 class UnsupportedOperation(ValueError):

@@ -11,7 +11,10 @@ from .model import (
     UnsupportedOperation,
     http,
     integer,
+    network,
+    service,
     text,
+    tls,
 )
 
 __all__ = [
@@ -32,6 +35,9 @@ __all__ = [
     "http",
     "integer",
     "leakix",
+    "network",
+    "service",
     "shodan",
     "text",
+    "tls",
 ]
