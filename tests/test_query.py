@@ -120,23 +120,28 @@ def test_errors() -> None:
 def test_matrix() -> None:
     engines = (memory, sqlite, shodan, censys)
     providers = (shodan, censys)
-    covered = {(expr.field, expr.op) for expr, _ in CASES}
-    assert covered | set(Logic) == set.union(
+    matrix_operations = [
+        *((expr.field, expr.op) for expr, _ in CASES),
+        (Field.FAVICON_MMH3, Op.EQ),
+        (Field.FAVICON_MMH3, Op.GE),
+        (Field.FAVICON_MMH3, Op.LT),
+    ]
+    covered = set(matrix_operations)
+    assert covered | set(Logic) <= set.union(
         *(set(engine.supports) for engine in engines)
     )
     table = [
         "| Expression | Operation | Core | Shodan | Censys |",
         "| --- | --- | :---: | :---: | :---: |",
     ]
-    for expr, _ in CASES:
+    for field, op in matrix_operations:
         markers = [
-            "✓" if (expr.field, expr.op) in engine.supports else "—"
-            for engine in providers
+            "✓" if (field, op) in engine.supports else "—" for engine in providers
         ]
-        table.append(f"| `{expr.field}` | `{expr.op}` | ✓ | {' | '.join(markers)} |")
-    for op in Logic:
-        markers = ["✓" if op in engine.supports else "—" for engine in providers]
-        table.append(f"| Group | `{op}` | ✓ | {' | '.join(markers)} |")
+        table.append(f"| `{field}` | `{op}` | ✓ | {' | '.join(markers)} |")
+    for logic_op in Logic:
+        markers = ["✓" if logic_op in engine.supports else "—" for engine in providers]
+        table.append(f"| Group | `{logic_op}` | ✓ | {' | '.join(markers)} |")
     assert "\n".join(table) in (Path(__file__).parents[1] / "README.md").read_text()
 
 

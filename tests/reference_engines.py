@@ -76,7 +76,7 @@ class SQLite:
         template = self._templates[expr.field, expr.op]
         guard = (
             "typeof(http_title) = 'text'"
-            if expr.field is Field.TITLE
+            if expr.field.value_type is str
             else "typeof(http_status) = 'integer'"
         )
         return SQL(f"({guard} AND {template})", (expr.value,))

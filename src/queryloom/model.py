@@ -1,15 +1,40 @@
-"""Immutable expressions independent of storage and execution."""
+"""Immutable typed expressions independent of storage and execution."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Never, Protocol
+from typing import ClassVar, Never, Protocol
 
 
-class Field(StrEnum):
-    TITLE = "http.title"
-    STATUS = "http.status"
+@dataclass(frozen=True, slots=True)
+class Field:
+    """A logical field name and the type used in expressions and provider data."""
+
+    value: str
+    value_type: type[str] | type[int]
+
+    TITLE: ClassVar[Field]
+    STATUS: ClassVar[Field]
+    FAVICON_MMH3: ClassVar[Field]
+
+    def __post_init__(self) -> None:
+        if (
+            not self.value
+            or "\0" in self.value
+            or any(char.isspace() for char in self.value)
+        ):
+            raise ValueError("Field names must be non-empty and contain no whitespace")
+        if self.value_type not in (str, int):
+            raise TypeError("Field value_type must be str or int")
+
+    def __str__(self) -> str:
+        return self.value
+
+
+Field.TITLE = Field("http.title", str)
+Field.STATUS = Field("http.status", int)
+Field.FAVICON_MMH3 = Field("http.favicon.mmh3", int)
 
 
 class Op(StrEnum):
@@ -45,8 +70,10 @@ class Condition(Expression):
     def __post_init__(self) -> None:
         if not isinstance(self.field, Field) or not isinstance(self.op, Op):
             raise TypeError("Expected Field and Op")
-        if self.field is Field.STATUS:
-            if type(self.value) is not int or not 100 <= self.value <= 599:
+        if self.field.value_type is int:
+            if type(self.value) is not int:
+                raise ValueError(f"{self.field} expects an integer value")
+            if self.field == Field.STATUS and not 100 <= self.value <= 599:
                 raise ValueError("HTTP status must be an integer from 100 to 599")
         elif not isinstance(self.value, str) or "\0" in self.value:
             raise ValueError("Expected text without NUL characters")
@@ -77,23 +104,37 @@ class Negation(Expression):
 
 
 class TextField:
-    __slots__ = ()
+    """An expression factory for a logical string field."""
+
+    __slots__ = ("_field",)
+
+    def __init__(self, field: Field):
+        if field.value_type is not str:
+            raise TypeError("TextField requires a string Field")
+        self._field = field
 
     def equals(self, value: str) -> Condition:
-        return Condition(Field.TITLE, Op.EQ, value)
+        return Condition(self._field, Op.EQ, value)
 
     def contains(self, value: str) -> Condition:
-        return Condition(Field.TITLE, Op.CONTAINS, value)
+        return Condition(self._field, Op.CONTAINS, value)
 
     def starts_with(self, value: str) -> Condition:
-        return Condition(Field.TITLE, Op.PREFIX, value)
+        return Condition(self._field, Op.PREFIX, value)
 
 
-class StatusField:
-    __slots__ = ()
+class IntegerField:
+    """An expression factory for a logical integer field."""
+
+    __slots__ = ("_field",)
+
+    def __init__(self, field: Field):
+        if field.value_type is not int:
+            raise TypeError("IntegerField requires an integer Field")
+        self._field = field
 
     def equals(self, value: int) -> Condition:
-        return Condition(Field.STATUS, Op.EQ, value)
+        return Condition(self._field, Op.EQ, value)
 
     def __eq__(self, value: int) -> Condition:  # type: ignore[override]
         return self.equals(value)
@@ -102,15 +143,30 @@ class StatusField:
         return ~self.equals(value)
 
     def __ge__(self, value: int) -> Condition:
-        return Condition(Field.STATUS, Op.GE, value)
+        return Condition(self._field, Op.GE, value)
 
     def __lt__(self, value: int) -> Condition:
-        return Condition(Field.STATUS, Op.LT, value)
+        return Condition(self._field, Op.LT, value)
+
+
+def text(name: str) -> TextField:
+    """Create a custom logical string field."""
+    return TextField(Field(name, str))
+
+
+def integer(name: str) -> IntegerField:
+    """Create a custom logical integer field."""
+    return IntegerField(Field(name, int))
+
+
+class _HttpFavicon:
+    mmh3 = IntegerField(Field.FAVICON_MMH3)
 
 
 class http:
-    title = TextField()
-    status = StatusField()
+    title = TextField(Field.TITLE)
+    status = IntegerField(Field.STATUS)
+    favicon = _HttpFavicon()
 
 
 class UnsupportedOperation(ValueError):

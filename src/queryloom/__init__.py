@@ -1,4 +1,4 @@
-from .adapters import Censys, Shodan, censys, shodan
+from .adapters import Censys, ProviderField, Shodan, censys, shodan
 from .model import (
     Capabilities,
     Condition,
@@ -10,6 +10,8 @@ from .model import (
     Query,
     UnsupportedOperation,
     http,
+    integer,
+    text,
 )
 
 __all__ = [
@@ -21,10 +23,13 @@ __all__ = [
     "Field",
     "Logic",
     "Op",
+    "ProviderField",
     "Query",
     "Shodan",
     "UnsupportedOperation",
     "censys",
     "http",
+    "integer",
     "shodan",
+    "text",
 ]

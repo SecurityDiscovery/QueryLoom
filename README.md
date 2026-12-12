@@ -36,6 +36,60 @@ Use the ready-made `shodan` and `censys` instances, or instantiate the `Shodan`
 and `Censys` classes yourself. The Censys adapter targets the legacy hosts
 schema with fields such as `services.http.response.html_title`.
 
+Fields are typed descriptors rather than an enum allow-list. `Field.TITLE` and
+`Field.STATUS` retain the familiar names, while `Field("service.port", int)`
+can define any additional integer field. The `text()` and `integer()` helpers
+turn those field names into expression factories.
+
+The default shared fields map as follows:
+
+| Logical field | Type | Shodan | Censys |
+| --- | --- | --- | --- |
+| `http.title` | string | `http.title` | `services.http.response.html_title` |
+| `http.status` | integer | `http.status` | `services.http.response.status_code` |
+| `http.favicon.mmh3` | integer | `http.favicon.hash` | `services.http.response.favicons.shodan_hash` |
+
+For example, the same favicon expression compiles for both providers:
+
+```python
+from queryloom import Query, censys, http, shodan
+
+query = Query().where(http.favicon.mmh3 == -247388890)
+assert query.compile(shodan) == "http.favicon.hash:-247388890"
+assert query.compile(censys) == (
+    "services.http.response.favicons.shodan_hash:-247388890"
+)
+```
+
+### Custom fields
+
+Pass additional `ProviderField` mappings when constructing an adapter. A native
+field's type must match the logical expression's type; adapters never silently
+convert integer and string representations. Custom mappings augment the defaults,
+and a mapping with the same logical name can override a default.
+
+```python
+from queryloom import Censys, ProviderField, Query, Shodan, integer, text
+
+product = text("service.product")
+port = integer("service.port")
+query = Query().where(product.contains("nginx"), port == 8080)
+
+custom_shodan = Shodan(fields={
+    "service.product": ProviderField("product", str),
+    "service.port": ProviderField("port", int),
+})
+custom_censys = Censys(fields={
+    "service.product": ProviderField("services.software.product", str),
+    "service.port": ProviderField("services.port", int),
+})
+
+assert query.compile(custom_shodan) == '(product:"nginx" port:8080)'
+assert query.compile(custom_censys) == (
+    "(services.software.product:/.*nginx.*/ and services.port:8080)"
+)
+```
+
 Quoted literals have their quotes and backslashes escaped. Censys substring and
 prefix matches use regular expressions with all user input escaped as a literal.
 
@@ -59,6 +113,9 @@ approximate match.
 | `http.status` | `equals` | ✓ | ✓ | ✓ |
 | `http.status` | `>=` | ✓ | ✓ | ✓ |
 | `http.status` | `<` | ✓ | ✓ | ✓ |
+| `http.favicon.mmh3` | `equals` | ✓ | ✓ | ✓ |
+| `http.favicon.mmh3` | `>=` | ✓ | ✓ | ✓ |
+| `http.favicon.mmh3` | `<` | ✓ | ✓ | ✓ |
 | Group | `AND` | ✓ | ✓ | ✓ |
 | Group | `OR` | ✓ | ✓ | ✓ |
 | Group | `NOT` | ✓ | ✓ | ✓ |

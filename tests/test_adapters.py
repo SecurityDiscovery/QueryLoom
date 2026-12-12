@@ -5,12 +5,15 @@ from queryloom import (
     Condition,
     Field,
     Op,
+    ProviderField,
     Query,
     Shodan,
     UnsupportedOperation,
     censys,
     http,
+    integer,
     shodan,
+    text,
 )
 
 
@@ -59,6 +62,21 @@ def test_conditions(
             query.compile(shodan)
     else:
         assert query.compile(shodan) == shodan_query
+
+
+@pytest.mark.parametrize(
+    ("engine", "expected"),
+    [
+        (shodan, "http.favicon.hash:-247388890"),
+        (
+            censys,
+            "services.http.response.favicons.shodan_hash:-247388890",
+        ),
+    ],
+)
+def test_favicon_mmh3(engine: Shodan | Censys, expected: str) -> None:
+    query = Query().where(http.favicon.mmh3 == -247388890)
+    assert query.compile(engine) == expected
 
 
 def test_censys_regex_literals() -> None:
@@ -144,3 +162,18 @@ def test_adapter_classes_and_direct_errors() -> None:
         shodan.condition(Condition(Field.TITLE, Op.EQ, "Home"))
     with pytest.raises(UnsupportedOperation, match="Censys does not support"):
         censys.condition(Condition(Field.TITLE, Op.GE, "Home"))
+    with pytest.raises(UnsupportedOperation, match="does not support"):
+        shodan.condition(Condition(Field.STATUS, Op.PREFIX, 200))
+    with pytest.raises(UnsupportedOperation, match="does not support"):
+        censys.condition(Condition(Field.STATUS, Op.PREFIX, 200))
+    with pytest.raises(UnsupportedOperation, match="does not support"):
+        shodan.condition(text("unmapped.field").contains("value"))
+
+
+def test_mapping_type_mismatch() -> None:
+    engine = Shodan(fields={"custom.port": ProviderField("port", str)})
+    expr = integer("custom.port").equals(8080)
+    with pytest.raises(UnsupportedOperation, match=r"custom\.port equals"):
+        Query().where(expr).compile(engine)
+    with pytest.raises(UnsupportedOperation, match=r"custom\.port equals"):
+        engine.condition(expr)
