@@ -1,0 +1,146 @@
+import pytest
+
+from queryloom import (
+    Censys,
+    Condition,
+    Field,
+    Op,
+    Query,
+    Shodan,
+    UnsupportedOperation,
+    censys,
+    http,
+    shodan,
+)
+
+
+@pytest.mark.parametrize(
+    ("expr", "shodan_query", "censys_query"),
+    [
+        (
+            http.title.equals("Home"),
+            None,
+            'services.http.response.html_title="Home"',
+        ),
+        (
+            http.title.contains("Home"),
+            'http.title:"Home"',
+            "services.http.response.html_title:/.*Home.*/",
+        ),
+        (
+            http.title.starts_with("Home"),
+            None,
+            "services.http.response.html_title:/Home.*/",
+        ),
+        (
+            http.status == 200,
+            "http.status:200",
+            "services.http.response.status_code:200",
+        ),
+        (
+            http.status >= 400,
+            "http.status:>399",
+            "services.http.response.status_code>=400",
+        ),
+        (
+            http.status < 300,
+            "http.status:<300",
+            "services.http.response.status_code<300",
+        ),
+    ],
+)
+def test_conditions(
+    expr: Condition, shodan_query: str | None, censys_query: str | None
+) -> None:
+    query = Query().where(expr)
+    assert query.compile(censys) == censys_query
+    if shodan_query is None:
+        with pytest.raises(UnsupportedOperation):
+            query.compile(shodan)
+    else:
+        assert query.compile(shodan) == shodan_query
+
+
+def test_censys_regex_literals() -> None:
+    query = Query().where(http.title.contains(r"a+b/(c) [d] .*"))
+    assert query.compile(censys) == (
+        r"services.http.response.html_title:/.*a\+b\/\(c\)\ \[d\]\ \.\*.*/"
+    )
+
+
+@pytest.mark.parametrize(
+    ("engine", "expected"),
+    [
+        (shodan, 'http.title:"Admin \\"Console\\" \\\\ east"'),
+        (
+            censys,
+            'services.http.response.html_title="Admin \\"Console\\" \\\\ east"',
+        ),
+    ],
+)
+def test_quoted_literals(engine: Shodan | Censys, expected: str) -> None:
+    title = 'Admin "Console" \\ east'
+    expr = http.title.contains(title) if engine is shodan else http.title.equals(title)
+    assert Query().where(expr).compile(engine) == expected
+
+
+@pytest.mark.parametrize(
+    ("engine", "expected"),
+    [
+        (
+            shodan,
+            '((http.title:"Home" OR http.status:201) -(http.status:>399))',
+        ),
+        (
+            censys,
+            "((services.http.response.html_title:/Home.*/ or "
+            "services.http.response.status_code:201) and not "
+            "(services.http.response.status_code>=400))",
+        ),
+    ],
+)
+def test_grouping(engine: Shodan | Censys, expected: str) -> None:
+    if engine is shodan:
+        title = http.title.contains("Home")
+    else:
+        title = http.title.starts_with("Home")
+    query = Query().where((title | (http.status == 201)) & ~(http.status >= 400))
+    assert query.compile(engine) == expected
+
+
+@pytest.mark.parametrize(
+    ("engine", "expected"),
+    [
+        (shodan, "(http.status:200 http.status:<300)"),
+        (
+            censys,
+            "(services.http.response.status_code:200 and services.http.response.status_code<300)",
+        ),
+    ],
+)
+def test_where_uses_and(engine: Shodan | Censys, expected: str) -> None:
+    query = Query().where(http.status == 200, http.status < 300)
+    assert query.compile(engine) == expected
+
+
+@pytest.mark.parametrize(
+    ("expr", "missing"),
+    [
+        (http.title.equals("Home"), "http.title equals"),
+        (http.title.starts_with("Home"), "http.title starts_with"),
+    ],
+)
+def test_shodan_rejects_approximate_title_matches(
+    expr: Condition, missing: str
+) -> None:
+    with pytest.raises(UnsupportedOperation, match=missing):
+        Query().where(expr).compile(shodan)
+
+
+def test_adapter_classes_and_direct_errors() -> None:
+    assert isinstance(shodan, Shodan)
+    assert isinstance(censys, Censys)
+    with pytest.raises(UnsupportedOperation, match="Shodan does not support"):
+        shodan.condition(Condition(Field.TITLE, Op.EQ, "Home"))
+    with pytest.raises(UnsupportedOperation, match="Censys does not support"):
+        censys.condition(Condition(Field.TITLE, Op.GE, "Home"))

@@ -3,12 +3,12 @@
 A typed Python expression library for provider-specific search queries.
 SecurityDiscovery · Private preview · Python 3.12+ · No runtime dependencies
 
-**Current scope** — Build immutable expressions and inspect the operations
-they need. This release has no provider adapters and cannot emit Shodan or
-Censys query strings. It makes no network requests.
+Build an immutable expression once, inspect the operations it needs, and compile
+it to a Shodan or Censys search string. QueryLoom only renders queries; it makes
+no network requests.
 
 ```python
-from queryloom import Field, Logic, Op, Query, http
+from queryloom import Field, Logic, Op, Query, censys, http
 
 query = Query().where(
     http.title.equals("My exact title"),
@@ -20,29 +20,48 @@ assert query.requirements == {
     (Field.STATUS, Op.EQ),
     Logic.AND,
 }
+assert query.compile(censys) == (
+    '(services.http.response.html_title="My exact title" '
+    "and services.http.response.status_code:200)"
+)
 ```
 
 Each call to `where()` creates a new query. Commas combine conditions with AND.
 Use `&`, `|` and `~` for grouping, with parentheses around comparisons.
 Python's `and`, `or` and `not` raise a type error on expressions.
 
+## Provider adapters
+
+Use the ready-made `shodan` and `censys` instances, or instantiate the `Shodan`
+and `Censys` classes yourself. The Censys adapter targets the legacy hosts
+schema with fields such as `services.http.response.html_title`.
+
+Quoted literals have their quotes and backslashes escaped. Censys substring and
+prefix matches use regular expressions with all user input escaped as a literal.
+
+Shodan title filters support text containment but cannot preserve exact-title or
+prefix matching, so those operations are rejected. Shodan `>=` ranges use an
+exclusive lower bound: for example, `http.status >= 400` becomes
+`http.status:>399`. Shodan's `OR` operator requires a Corporate or Enterprise
+plan, as documented by Shodan.
+
 ## Support matrix
 
-✓ means the core can express the operation. A dash means QueryLoom has
-no implementation for that provider. It says nothing about the provider's
-own capabilities.
+A check mark means the adapter implements the operation. A dash means compiling
+raises `UnsupportedOperation`; the compiler does not silently substitute an
+approximate match.
 
 | Expression | Operation | Core | Shodan | Censys |
 | --- | --- | :---: | :---: | :---: |
-| `http.title` | `equals` | ✓ | — | — |
-| `http.title` | `contains` | ✓ | — | — |
-| `http.title` | `starts_with` | ✓ | — | — |
-| `http.status` | `equals` | ✓ | — | — |
-| `http.status` | `>=` | ✓ | — | — |
-| `http.status` | `<` | ✓ | — | — |
-| Group | `AND` | ✓ | — | — |
-| Group | `OR` | ✓ | — | — |
-| Group | `NOT` | ✓ | — | — |
+| `http.title` | `equals` | ✓ | — | ✓ |
+| `http.title` | `contains` | ✓ | ✓ | ✓ |
+| `http.title` | `starts_with` | ✓ | — | ✓ |
+| `http.status` | `equals` | ✓ | ✓ | ✓ |
+| `http.status` | `>=` | ✓ | ✓ | ✓ |
+| `http.status` | `<` | ✓ | ✓ | ✓ |
+| Group | `AND` | ✓ | ✓ | ✓ |
+| Group | `OR` | ✓ | ✓ | ✓ |
+| Group | `NOT` | ✓ | ✓ | ✓ |
 
 Status accepts integers from 100 through 599. The expression `http.status != 200`
 requires equality and NOT. Exact equality and substring matching are distinct.

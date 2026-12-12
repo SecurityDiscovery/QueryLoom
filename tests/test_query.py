@@ -13,7 +13,9 @@ from queryloom import (
     Op,
     Query,
     UnsupportedOperation,
+    censys,
     http,
+    shodan,
 )
 
 from .reference_engines import Memory, memory, sqlite
@@ -116,7 +118,8 @@ def test_errors() -> None:
 
 
 def test_matrix() -> None:
-    engines = (memory, sqlite)
+    engines = (memory, sqlite, shodan, censys)
+    providers = (shodan, censys)
     covered = {(expr.field, expr.op) for expr, _ in CASES}
     assert covered | set(Logic) == set.union(
         *(set(engine.supports) for engine in engines)
@@ -126,9 +129,14 @@ def test_matrix() -> None:
         "| --- | --- | :---: | :---: | :---: |",
     ]
     for expr, _ in CASES:
-        table.append(f"| `{expr.field}` | `{expr.op}` | ✓ | — | — |")
+        markers = [
+            "✓" if (expr.field, expr.op) in engine.supports else "—"
+            for engine in providers
+        ]
+        table.append(f"| `{expr.field}` | `{expr.op}` | ✓ | {' | '.join(markers)} |")
     for op in Logic:
-        table.append(f"| Group | `{op}` | ✓ | — | — |")
+        markers = ["✓" if op in engine.supports else "—" for engine in providers]
+        table.append(f"| Group | `{op}` | ✓ | {' | '.join(markers)} |")
     assert "\n".join(table) in (Path(__file__).parents[1] / "README.md").read_text()
 
 

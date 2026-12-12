@@ -1,3 +1,4 @@
+from .adapters import Censys, Shodan, censys, shodan
 from .model import (
     Capabilities,
     Condition,
@@ -13,6 +14,7 @@ from .model import (
 
 __all__ = [
     "Capabilities",
+    "Censys",
     "Condition",
     "Engine",
     "Expression",
@@ -20,6 +22,9 @@ __all__ = [
     "Logic",
     "Op",
     "Query",
+    "Shodan",
     "UnsupportedOperation",
+    "censys",
     "http",
+    "shodan",
 ]
