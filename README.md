@@ -44,19 +44,13 @@ query = Query().where(
     http.status == 200,
 )
 
-assert query.compile(shodan) == (
-    '(http.title:"Jenkins" http.status:200)'
-)
+assert query.compile(shodan) == ('(http.title:"Jenkins" http.status:200)')
 assert query.compile(censys) == (
     '(host.services.endpoints.http.html_title=~"Jenkins" '
     "and host.services.endpoints.http.status_code=200)"
 )
-assert query.compile(leakix) == (
-    '(+(http.title:"Jenkins") +(http.status:200))'
-)
-assert query.compile(zoomeye) == (
-    '(title="Jenkins" && http.header.status_code=200)'
-)
+assert query.compile(leakix) == ('(+(http.title:"Jenkins") +(http.status:200))')
+assert query.compile(zoomeye) == ('(title="Jenkins" && http.header.status_code=200)')
 ```
 
 The result differs only in each engine's field names, operators, and boolean
@@ -225,14 +219,18 @@ product = text("service.product")
 port = integer("service.port")
 query = Query().where(product.contains("nginx"), port == 8080)
 
-custom_shodan = Shodan(fields={
-    "service.product": ProviderField("product", str),
-    "service.port": ProviderField("port", int),
-})
-custom_censys = Censys(fields={
-    "service.product": ProviderField("host.services.software.product", str),
-    "service.port": ProviderField("host.services.port", int),
-})
+custom_shodan = Shodan(
+    fields={
+        "service.product": ProviderField("product", str),
+        "service.port": ProviderField("port", int),
+    }
+)
+custom_censys = Censys(
+    fields={
+        "service.product": ProviderField("host.services.software.product", str),
+        "service.port": ProviderField("host.services.port", int),
+    }
+)
 
 assert query.compile(custom_shodan) == '(product:"nginx" port:8080)'
 assert query.compile(custom_censys) == (
