@@ -1,4 +1,14 @@
-from .adapters import Censys, LeakIX, ProviderField, Shodan, censys, leakix, shodan
+from .adapters import (
+    Censys,
+    LeakIX,
+    ProviderField,
+    Shodan,
+    ZoomEye,
+    censys,
+    leakix,
+    shodan,
+    zoomeye,
+)
 from .model import (
     Capabilities,
     Condition,
@@ -31,6 +41,7 @@ __all__ = [
     "Query",
     "Shodan",
     "UnsupportedOperation",
+    "ZoomEye",
     "censys",
     "http",
     "integer",
@@ -40,4 +51,5 @@ __all__ = [
     "shodan",
     "text",
     "tls",
+    "zoomeye",
 ]

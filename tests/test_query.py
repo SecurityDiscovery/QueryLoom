@@ -17,6 +17,7 @@ from queryloom import (
     http,
     leakix,
     shodan,
+    zoomeye,
 )
 
 from .reference_engines import Memory, memory, sqlite
@@ -119,8 +120,8 @@ def test_errors() -> None:
 
 
 def test_matrix() -> None:
-    engines = (memory, sqlite, shodan, censys, leakix)
-    providers = (shodan, censys, leakix)
+    engines = (memory, sqlite, shodan, censys, leakix, zoomeye)
+    providers = (shodan, censys, leakix, zoomeye)
     matrix_operations = [
         *((expr.field, expr.op) for expr, _ in CASES),
         (Field.FAVICON_MMH3, Op.EQ),
@@ -132,8 +133,8 @@ def test_matrix() -> None:
         *(set(engine.supports) for engine in engines)
     )
     table = [
-        "| Expression | Operation | Core | Shodan | Censys | LeakIX |",
-        "| --- | --- | :---: | :---: | :---: | :---: |",
+        "| Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye |",
+        "| --- | --- | :---: | :---: | :---: | :---: | :---: |",
     ]
     for field, op in matrix_operations:
         markers = [

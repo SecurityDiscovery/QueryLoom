@@ -18,6 +18,7 @@ class Field:
     STATUS: ClassVar[Field]
     CONTENT_LENGTH: ClassVar[Field]
     BODY_HASH_MMH3: ClassVar[Field]
+    BODY_HASH_MD5: ClassVar[Field]
     BODY_HASH_SHA256: ClassVar[Field]
     SERVER: ClassVar[Field]
     PRODUCT: ClassVar[Field]
@@ -45,6 +46,7 @@ Field.TITLE = Field("http.title", str)
 Field.STATUS = Field("http.status", int)
 Field.CONTENT_LENGTH = Field("http.content_length", int)
 Field.BODY_HASH_MMH3 = Field("http.body_hash.mmh3", int)
+Field.BODY_HASH_MD5 = Field("http.body_hash.md5", str)
 Field.BODY_HASH_SHA256 = Field("http.body_hash.sha256", str)
 Field.SERVER = Field("http.server", str)
 Field.PRODUCT = Field("service.product", str)
@@ -183,6 +185,7 @@ class _HttpFavicon:
 
 class _BodyHash:
     mmh3 = IntegerField(Field.BODY_HASH_MMH3)
+    md5 = TextField(Field.BODY_HASH_MD5)
     sha256 = TextField(Field.BODY_HASH_SHA256)
 
 

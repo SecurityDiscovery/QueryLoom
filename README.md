@@ -4,7 +4,7 @@ A typed Python expression library for provider-specific search queries.
 SecurityDiscovery · Private preview · Python 3.12+ · No runtime dependencies
 
 Build an immutable expression once, inspect the operations it needs, and compile
-it to a Shodan, Censys, or LeakIX search string. QueryLoom only renders queries; it makes
+it to a Shodan, Censys, LeakIX, or ZoomEye search string. QueryLoom only renders queries; it makes
 no network requests.
 
 ```python
@@ -37,7 +37,7 @@ the same conditions can target services with titles containing `Jenkins` and
 HTTP status `200` without changing the request.
 
 ```python
-from queryloom import Query, censys, http, leakix, shodan
+from queryloom import Query, censys, http, leakix, shodan, zoomeye
 
 query = Query().where(
     http.title.contains("Jenkins"),
@@ -54,6 +54,9 @@ assert query.compile(censys) == (
 assert query.compile(leakix) == (
     '(+(http.title:"Jenkins") +(http.status:200))'
 )
+assert query.compile(zoomeye) == (
+    '(title="Jenkins" && http.header.status_code=200)'
+)
 ```
 
 The result differs only in each engine's field names, operators, and boolean
@@ -62,9 +65,9 @@ provider-native fields beyond the shared defaults.
 
 ## Provider adapters
 
-Use the ready-made `shodan`, `censys`, and `leakix` instances, or instantiate
-the `Shodan`, `Censys`, and `LeakIX` classes yourself. The Censys adapter emits
-Censys Query Language (CenQL) for the current Censys Platform. Its default
+Use the ready-made `shodan`, `censys`, `leakix`, and `zoomeye` instances, or
+instantiate the `Shodan`, `Censys`, `LeakIX`, and `ZoomEye` classes yourself. The
+Censys adapter emits Censys Query Language (CenQL) for the current Censys Platform. Its default
 fields target host records; custom mappings can also target web-property or
 certificate fields. The LeakIX adapter emits YQL using its documented global
 fields.
@@ -80,20 +83,20 @@ A check mark means the adapter implements the operation. A dash means compiling
 raises `UnsupportedOperation`; the compiler does not silently substitute an
 approximate match.
 
-| Expression | Operation | Core | Shodan | Censys | LeakIX |
-| --- | --- | :---: | :---: | :---: | :---: |
-| `http.title` | `equals` | ✓ | — | ✓ | ✓ |
-| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ |
-| `http.title` | `starts_with` | ✓ | — | ✓ | — |
-| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ |
-| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ |
-| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ |
-| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — |
-| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — |
-| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — |
-| Group | `AND` | ✓ | ✓ | ✓ | ✓ |
-| Group | `OR` | ✓ | ✓ | ✓ | ✓ |
-| Group | `NOT` | ✓ | ✓ | ✓ | ✓ |
+| Expression | Operation | Core | Shodan | Censys | LeakIX | ZoomEye |
+| --- | --- | :---: | :---: | :---: | :---: | :---: |
+| `http.title` | `equals` | ✓ | — | ✓ | ✓ | ✓ |
+| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `http.title` | `starts_with` | ✓ | — | ✓ | — | — |
+| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ | — |
+| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ | — |
+| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — | ✓ |
+| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — | — |
+| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — | — |
+| Group | `AND` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Group | `OR` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Group | `NOT` | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 Status accepts integers from 100 through 599. The expression `http.status != 200`
 requires equality and NOT. Exact equality and substring matching are distinct.
@@ -112,6 +115,7 @@ mapping.
 | `http.status` | integer |
 | `http.content_length` | integer |
 | `http.body_hash.mmh3` | integer |
+| `http.body_hash.md5` | string |
 | `http.body_hash.sha256` | string |
 | `http.server` | string |
 | `service.product` | string |
@@ -164,6 +168,21 @@ mapping.
 | `tls.cert.issuer` | `ssl.certificate.issuer_name` |
 | `tls.jarm` | `ssl.jarm` |
 
+### ZoomEye
+
+| Logical field | ZoomEye field |
+| --- | --- |
+| `http.title` | `title` |
+| `http.status` | `http.header.status_code` |
+| `http.body_hash.md5` | `http.body_hash` |
+| `http.server` | `http.header.server` |
+| `service.product` | `product` |
+| `network.hostname` | `hostname` |
+| `tls.cert.subject` | `ssl.cert.subject.cn` |
+| `tls.cert.issuer` | `ssl.cert.issuer.cn` |
+| `tls.jarm` | `ssl.jarm` |
+| `http.favicon.mmh3` | `iconhash` |
+
 ### Native mapping notes
 
 Censys Platform documents MD5 and SHA-256 favicon hashes, not a
@@ -183,7 +202,8 @@ For Censys Platform favicon searches, define a custom typed field and map it to
 `host.services.endpoints.http.favicons.hash_sha256` as appropriate.
 
 Body hashes are algorithm-specific for the same reason: Shodan exposes
-`http.html_hash`, while Censys exposes a SHA-256 body digest. LeakIX documents
+`http.html_hash`, Censys exposes a SHA-256 body digest, and ZoomEye exposes
+`http.body_hash`, which its query reference documents as MD5. LeakIX documents
 no body-hash field. Censys `http.content_length` maps to body size rather than
 a `Content-Length` header value. For `http.server`, Censys renders the keyed
 nested `host.services.endpoints.http.headers` condition so only the `Server`
@@ -233,6 +253,12 @@ custom fields and is validated against the adapter's syntax. Shodan `>=` ranges
 use an exclusive lower bound: for example, `http.status >= 400` becomes
 `http.status:>399`. Shodan's `OR` operator requires a Corporate or Enterprise
 plan, as documented by Shodan.
+
+ZoomEye dorks use `=` for fuzzy (case-insensitive, word-segmented) matching.
+Exact matching uses case-sensitive `==`. Groups use `&&` and `||`. It supports
+`!=` rather than a standalone `!`, so QueryLoom expands negated groups with De
+Morgan's laws to valid ZoomEye field negations. ZoomEye does not document
+prefix or numeric-range search conditions, so those operations are rejected.
 
 LeakIX `:=` conditions provide precise text equality, while a quoted field value
 uses its native text matching. Added `+` groups are required for AND, optional

@@ -1,5 +1,7 @@
 """Render typed expressions with extensible provider field mappings."""
 
+from __future__ import annotations
+
 import json
 import re
 from abc import ABC, abstractmethod
@@ -265,6 +267,97 @@ class LeakIX(_ProviderAdapter):
         return f"-({child})"
 
 
+@dataclass(frozen=True, slots=True)
+class _ZoomeyeTerm:
+    field: str
+    operator: str
+    value: str
+
+    def negate(self) -> _ZoomeyeTerm:
+        return _ZoomeyeTerm(self.field, "!=", self.value)
+
+    def render(self) -> str:
+        return f"{self.field}{self.operator}{self.value}"
+
+
+@dataclass(frozen=True, slots=True)
+class _ZoomeyeGroup:
+    require_all: bool
+    children: tuple[_ZoomeyeTerm | _ZoomeyeGroup, ...]
+
+    def render(self) -> str:
+        operator = " && " if self.require_all else " || "
+        return f"({operator.join(child.render() for child in self.children)})"
+
+
+type _ZoomeyeNode = _ZoomeyeTerm | _ZoomeyeGroup
+
+
+def _negate_zoomeye(node: _ZoomeyeNode) -> _ZoomeyeNode:
+    if isinstance(node, _ZoomeyeTerm):
+        return node.negate()
+    return _ZoomeyeGroup(
+        not node.require_all,
+        tuple(_negate_zoomeye(child) for child in node.children),
+    )
+
+
+class _ZoomeyeQuery(str):
+    """A compiled ZoomEye query that preserves its expression tree."""
+
+    __slots__ = ("node",)
+    node: _ZoomeyeNode
+
+    def __new__(cls, node: _ZoomeyeNode) -> _ZoomeyeQuery:
+        self = super().__new__(cls, node.render())
+        self.node = node
+        return self
+
+
+def _zoomeye_node(query: str) -> _ZoomeyeNode:
+    assert isinstance(query, _ZoomeyeQuery)
+    return query.node
+
+
+class ZoomEye(_ProviderAdapter):
+    """Compile expressions to ZoomEye AI cyberspace search dork syntax."""
+
+    name = "ZoomEye"
+    _default_fields: ClassVar[Mapping[str, ProviderField]] = {
+        "http.title": ProviderField("title", str),
+        "http.status": ProviderField("http.header.status_code", int),
+        "http.body_hash.md5": ProviderField("http.body_hash", str),
+        "http.server": ProviderField("http.header.server", str),
+        "service.product": ProviderField("product", str),
+        "network.hostname": ProviderField("hostname", str),
+        "tls.cert.subject": ProviderField("ssl.cert.subject.cn", str),
+        "tls.cert.issuer": ProviderField("ssl.cert.issuer.cn", str),
+        "tls.jarm": ProviderField("ssl.jarm", str),
+        "http.favicon.mmh3": ProviderField("iconhash", int),
+    }
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
+    _integer_ops = frozenset({Op.EQ})
+
+    def _text(self, target: ProviderField, expr: Condition) -> str:
+        assert isinstance(expr.value, str)
+        operator = "==" if expr.op is Op.EQ else "="
+        return _ZoomeyeQuery(_ZoomeyeTerm(target.name, operator, _quote(expr.value)))
+
+    def _integer(self, target: ProviderField, expr: Condition) -> str:
+        assert type(expr.value) is int
+        assert expr.op is Op.EQ
+        return _ZoomeyeQuery(_ZoomeyeTerm(target.name, "=", str(expr.value)))
+
+    def combine(self, left: str, right: str, *, require_all: bool) -> str:
+        return _ZoomeyeQuery(
+            _ZoomeyeGroup(require_all, (_zoomeye_node(left), _zoomeye_node(right)))
+        )
+
+    def negate(self, child: str) -> str:
+        return _ZoomeyeQuery(_negate_zoomeye(_zoomeye_node(child)))
+
+
 shodan = Shodan()
 censys = Censys()
 leakix = LeakIX()
+zoomeye = ZoomEye()
