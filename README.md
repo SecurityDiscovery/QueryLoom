@@ -33,13 +33,15 @@ no network requests.
 
 ## Quick start
 
-From a local checkout, sync the project with [uv](https://docs.astral.sh/uv/)
-and open a Python session.
+QueryLoom requires Python 3.12 or newer. After the first PyPI release, install it
+in your Python environment and open a Python session.
 
 ```sh
-uv sync --locked
-uv run --locked python
+python -m pip install queryloom
+python
 ```
+
+With a local checkout, use `uv sync --locked` and `uv run --locked python`.
 
 Compile the same title and status filters for all four providers.
 
@@ -318,7 +320,8 @@ uv run pytest
 uv build
 ```
 
-CI checks Python 3.12 through 3.15. There is no publishing step.
+CI checks Python 3.12 through 3.15. Publishing a GitHub release with a tag
+matching the package version triggers the PyPI workflow.
 
 ## Community
 
