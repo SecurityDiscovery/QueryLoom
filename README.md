@@ -15,6 +15,7 @@
   <a href="tests"><img src="https://img.shields.io/badge/test_coverage-100%25-238636?style=flat&amp;logo=pytest&amp;logoColor=white" alt="Measured test coverage: 100%"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime_dependencies-0-087F8C?style=flat" alt="Zero runtime dependencies"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-7356A8?style=flat" alt="License: GPL-3.0-only"></a>
+  <img src="https://img.shields.io/badge/vibe%20coded-with%20AI-8250DF?style=flat" alt="Vibe coded with AI">
 </p>
 
 <p align="center">
