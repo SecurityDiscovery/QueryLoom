@@ -1,7 +1,7 @@
 [project]
 name = "queryloom"
 version = "0.1.0"
-description = "Typed search expressions and provider capability checks"
+description = "A Python query compiler that translates typed expressions into native search syntax for Shodan, Censys, LeakIX, ZoomEye, FOFA, and Netlas."
 requires-python = ">=3.12"
 readme = "README.md"
 license = "GPL-3.0-only"
