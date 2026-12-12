@@ -361,8 +361,9 @@ uv run pytest
 uv build
 ```
 
-CI checks Python 3.12 through 3.15. Publishing a GitHub release with a tag
-matching the package version triggers the PyPI workflow.
+CI checks Python 3.12 through 3.15. To publish to PyPI, create and publish a
+GitHub release with a tag such as `v0.1.1`. The workflow uses the tag to set
+the package version in the wheel and source distribution.
 
 ## Community
 
