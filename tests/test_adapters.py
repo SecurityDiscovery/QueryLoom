@@ -23,32 +23,32 @@ from queryloom import (
         (
             http.title.equals("Home"),
             None,
-            'services.http.response.html_title="Home"',
+            'host.services.endpoints.http.html_title="Home"',
         ),
         (
             http.title.contains("Home"),
             'http.title:"Home"',
-            "services.http.response.html_title:/.*Home.*/",
+            'host.services.endpoints.http.html_title=~"Home"',
         ),
         (
             http.title.starts_with("Home"),
             None,
-            "services.http.response.html_title:/Home.*/",
+            'host.services.endpoints.http.html_title=~"^Home"',
         ),
         (
             http.status == 200,
             "http.status:200",
-            "services.http.response.status_code:200",
+            "host.services.endpoints.http.status_code=200",
         ),
         (
             http.status >= 400,
             "http.status:>399",
-            "services.http.response.status_code>=400",
+            'host.services.endpoints.http.status_code>="400"',
         ),
         (
             http.status < 300,
             "http.status:<300",
-            "services.http.response.status_code<300",
+            'host.services.endpoints.http.status_code<"300"',
         ),
     ],
 )
@@ -64,25 +64,19 @@ def test_conditions(
         assert query.compile(shodan) == shodan_query
 
 
-@pytest.mark.parametrize(
-    ("engine", "expected"),
-    [
-        (shodan, "http.favicon.hash:-247388890"),
-        (
-            censys,
-            "services.http.response.favicons.shodan_hash:-247388890",
-        ),
-    ],
-)
-def test_favicon_mmh3(engine: Shodan | Censys, expected: str) -> None:
+def test_favicon_mmh3() -> None:
     query = Query().where(http.favicon.mmh3 == -247388890)
-    assert query.compile(engine) == expected
+    assert query.compile(shodan) == "http.favicon.hash:-247388890"
+    with pytest.raises(
+        UnsupportedOperation, match=r"Censys does not support http\.favicon\.mmh3"
+    ):
+        query.compile(censys)
 
 
 def test_censys_regex_literals() -> None:
     query = Query().where(http.title.contains(r"a+b/(c) [d] .*"))
     assert query.compile(censys) == (
-        r"services.http.response.html_title:/.*a\+b\/\(c\)\ \[d\]\ \.\*.*/"
+        r'host.services.endpoints.http.html_title=~"a\\+b/\\(c\\)\\ \\[d\\]\\ \\.\\*"'
     )
 
 
@@ -92,7 +86,7 @@ def test_censys_regex_literals() -> None:
         (shodan, 'http.title:"Admin \\"Console\\" \\\\ east"'),
         (
             censys,
-            'services.http.response.html_title="Admin \\"Console\\" \\\\ east"',
+            'host.services.endpoints.http.html_title="Admin \\"Console\\" \\\\ east"',
         ),
     ],
 )
@@ -111,9 +105,9 @@ def test_quoted_literals(engine: Shodan | Censys, expected: str) -> None:
         ),
         (
             censys,
-            "((services.http.response.html_title:/Home.*/ or "
-            "services.http.response.status_code:201) and not "
-            "(services.http.response.status_code>=400))",
+            '((host.services.endpoints.http.html_title=~"^Home" or '
+            "host.services.endpoints.http.status_code=201) and not "
+            '(host.services.endpoints.http.status_code>="400"))',
         ),
     ],
 )
@@ -132,7 +126,7 @@ def test_grouping(engine: Shodan | Censys, expected: str) -> None:
         (shodan, "(http.status:200 http.status:<300)"),
         (
             censys,
-            "(services.http.response.status_code:200 and services.http.response.status_code<300)",
+            '(host.services.endpoints.http.status_code=200 and host.services.endpoints.http.status_code<"300")',
         ),
     ],
 )

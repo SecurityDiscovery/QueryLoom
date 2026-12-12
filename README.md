@@ -21,8 +21,8 @@ assert query.requirements == {
     Logic.AND,
 }
 assert query.compile(censys) == (
-    '(services.http.response.html_title="My exact title" '
-    "and services.http.response.status_code:200)"
+    '(host.services.endpoints.http.html_title="My exact title" '
+    "and host.services.endpoints.http.status_code=200)"
 )
 ```
 
@@ -33,8 +33,9 @@ Python's `and`, `or` and `not` raise a type error on expressions.
 ## Provider adapters
 
 Use the ready-made `shodan` and `censys` instances, or instantiate the `Shodan`
-and `Censys` classes yourself. The Censys adapter targets the legacy hosts
-schema with fields such as `services.http.response.html_title`.
+and `Censys` classes yourself. The Censys adapter emits Censys Query Language
+(CenQL) for the current Censys Platform. Its default fields target host records;
+custom mappings can also target web-property or certificate fields.
 
 Fields are typed descriptors rather than an enum allow-list. `Field.TITLE` and
 `Field.STATUS` retain the familiar names, while `Field("service.port", int)`
@@ -45,21 +46,25 @@ The default shared fields map as follows:
 
 | Logical field | Type | Shodan | Censys |
 | --- | --- | --- | --- |
-| `http.title` | string | `http.title` | `services.http.response.html_title` |
-| `http.status` | integer | `http.status` | `services.http.response.status_code` |
-| `http.favicon.mmh3` | integer | `http.favicon.hash` | `services.http.response.favicons.shodan_hash` |
+| `http.title` | string | `http.title` | `host.services.endpoints.http.html_title` |
+| `http.status` | integer | `http.status` | `host.services.endpoints.http.status_code` |
+| `http.favicon.mmh3` | integer | `http.favicon.hash` | — |
 
-For example, the same favicon expression compiles for both providers:
+Censys Platform documents MD5 and SHA-256 favicon hashes, not a
+Shodan-compatible MMH3 field. Censys therefore rejects `http.favicon.mmh3`
+rather than incorrectly treating an MD5 or SHA-256 value as MMH3. Shodan still
+supports it directly:
 
 ```python
-from queryloom import Query, censys, http, shodan
+from queryloom import Query, http, shodan
 
 query = Query().where(http.favicon.mmh3 == -247388890)
 assert query.compile(shodan) == "http.favicon.hash:-247388890"
-assert query.compile(censys) == (
-    "services.http.response.favicons.shodan_hash:-247388890"
-)
 ```
+
+For Censys Platform favicon searches, define a custom typed field and map it to
+`host.services.endpoints.http.favicons.hash_md5` or
+`host.services.endpoints.http.favicons.hash_sha256` as appropriate.
 
 ### Custom fields
 
@@ -80,18 +85,20 @@ custom_shodan = Shodan(fields={
     "service.port": ProviderField("port", int),
 })
 custom_censys = Censys(fields={
-    "service.product": ProviderField("services.software.product", str),
-    "service.port": ProviderField("services.port", int),
+    "service.product": ProviderField("host.services.software.product", str),
+    "service.port": ProviderField("host.services.port", int),
 })
 
 assert query.compile(custom_shodan) == '(product:"nginx" port:8080)'
 assert query.compile(custom_censys) == (
-    "(services.software.product:/.*nginx.*/ and services.port:8080)"
+    '(host.services.software.product=~"nginx" and host.services.port=8080)'
 )
 ```
 
 Quoted literals have their quotes and backslashes escaped. Censys substring and
-prefix matches use regular expressions with all user input escaped as a literal.
+prefix matches use CenQL's `=~` operator with safely double-escaped regular
+expressions. CenQL regex matches are unanchored by default; prefix matching adds
+`^` at the start. Integer range bounds are quoted as required by CenQL.
 
 Shodan title filters support text containment but cannot preserve exact-title or
 prefix matching, so those operations are rejected. Shodan `>=` ranges use an
@@ -113,9 +120,9 @@ approximate match.
 | `http.status` | `equals` | ✓ | ✓ | ✓ |
 | `http.status` | `>=` | ✓ | ✓ | ✓ |
 | `http.status` | `<` | ✓ | ✓ | ✓ |
-| `http.favicon.mmh3` | `equals` | ✓ | ✓ | ✓ |
-| `http.favicon.mmh3` | `>=` | ✓ | ✓ | ✓ |
-| `http.favicon.mmh3` | `<` | ✓ | ✓ | ✓ |
+| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — |
+| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — |
+| `http.favicon.mmh3` | `<` | ✓ | ✓ | — |
 | Group | `AND` | ✓ | ✓ | ✓ |
 | Group | `OR` | ✓ | ✓ | ✓ |
 | Group | `NOT` | ✓ | ✓ | ✓ |

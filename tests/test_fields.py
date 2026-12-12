@@ -96,15 +96,15 @@ def test_custom_shodan_mapping(expr: Condition, expected: str) -> None:
 @pytest.mark.parametrize(
     ("expr", "expected"),
     [
-        (integer("service.port") == 8080, "custom_port:8080"),
-        (integer("service.port") >= 1024, "custom_port>=1024"),
-        (integer("service.port") < 1024, "custom_port<1024"),
+        (integer("service.port") == 8080, "custom_port=8080"),
+        (integer("service.port") >= 1024, 'custom_port>="1024"'),
+        (integer("service.port") < 1024, 'custom_port<"1024"'),
         (text("service.product").equals("nginx"), 'custom_product="nginx"'),
         (
             text("service.product").contains("nginx"),
-            "custom_product:/.*nginx.*/",
+            'custom_product=~"nginx"',
         ),
-        (text("service.product").starts_with("nginx"), "custom_product:/nginx.*/"),
+        (text("service.product").starts_with("nginx"), 'custom_product=~"^nginx"'),
     ],
 )
 def test_custom_censys_mapping(expr: Condition, expected: str) -> None:
@@ -129,14 +129,14 @@ def test_custom_fields_in_shared_query() -> None:
     )
     custom_censys = Censys(
         fields={
-            "service.product": ProviderField("services.software.product", str),
-            "service.port": ProviderField("services.port", int),
+            "service.product": ProviderField("host.services.software.product", str),
+            "service.port": ProviderField("host.services.port", int),
         }
     )
 
     assert query.compile(custom_shodan) == '(product:"nginx" port:8080)'
     assert query.compile(custom_censys) == (
-        "(services.software.product:/.*nginx.*/ and services.port:8080)"
+        '(host.services.software.product=~"nginx" and host.services.port=8080)'
     )
     assert query.requirements == {
         (Field("service.product", str), Op.CONTAINS),

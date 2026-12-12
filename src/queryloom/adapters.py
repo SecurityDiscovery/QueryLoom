@@ -1,5 +1,6 @@
 """Render typed expressions with extensible provider field mappings."""
 
+import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -22,9 +23,12 @@ def _quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def _regex_literal(value: str) -> str:
-    """Escape a literal inside Censys' slash-delimited regular expressions."""
-    return re.escape(value).replace("/", "\\/")
+def _censys_regex(value: str, *, prefix: bool = False) -> str:
+    """Render a literal as a safely double-escaped CenQL regular expression."""
+    pattern = re.escape(value)
+    if prefix:
+        pattern = f"^{pattern}"
+    return json.dumps(pattern, ensure_ascii=False)
 
 
 def _unsupported(engine: str, expr: Condition) -> Never:
@@ -131,15 +135,12 @@ class Shodan(_ProviderAdapter):
 
 
 class Censys(_ProviderAdapter):
-    """Compile expressions to Censys Search Language (legacy hosts schema)."""
+    """Compile expressions to CenQL for Censys Platform host records."""
 
     name = "Censys"
     _default_fields: ClassVar[Mapping[str, ProviderField]] = {
-        "http.title": ProviderField("services.http.response.html_title", str),
-        "http.status": ProviderField("services.http.response.status_code", int),
-        "http.favicon.mmh3": ProviderField(
-            "services.http.response.favicons.shodan_hash", int
-        ),
+        "http.title": ProviderField("host.services.endpoints.http.html_title", str),
+        "http.status": ProviderField("host.services.endpoints.http.status_code", int),
     }
     _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.PREFIX})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
@@ -149,21 +150,19 @@ class Censys(_ProviderAdapter):
         if expr.op is Op.EQ:
             return f"{target}={_quote(expr.value)}"
         if expr.op is Op.CONTAINS:
-            value = _regex_literal(expr.value)
-            return f"{target}:/.*{value}.*/"
+            return f"{target}=~{_censys_regex(expr.value)}"
         if expr.op is Op.PREFIX:
-            value = _regex_literal(expr.value)
-            return f"{target}:/{value}.*/"
+            return f"{target}=~{_censys_regex(expr.value, prefix=True)}"
         _unsupported(self.name, expr)
 
     def _integer(self, target: str, expr: Condition) -> str:
         assert type(expr.value) is int
         if expr.op is Op.EQ:
-            return f"{target}:{expr.value}"
+            return f"{target}={expr.value}"
         if expr.op is Op.GE:
-            return f"{target}>={expr.value}"
+            return f'{target}>="{expr.value}"'
         if expr.op is Op.LT:
-            return f"{target}<{expr.value}"
+            return f'{target}<"{expr.value}"'
         _unsupported(self.name, expr)
 
     def combine(self, left: str, right: str, *, require_all: bool) -> str:
