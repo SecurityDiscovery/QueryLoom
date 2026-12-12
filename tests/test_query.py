@@ -15,6 +15,7 @@ from queryloom import (
     UnsupportedOperation,
     censys,
     http,
+    leakix,
     shodan,
 )
 
@@ -118,8 +119,8 @@ def test_errors() -> None:
 
 
 def test_matrix() -> None:
-    engines = (memory, sqlite, shodan, censys)
-    providers = (shodan, censys)
+    engines = (memory, sqlite, shodan, censys, leakix)
+    providers = (shodan, censys, leakix)
     matrix_operations = [
         *((expr.field, expr.op) for expr, _ in CASES),
         (Field.FAVICON_MMH3, Op.EQ),
@@ -131,8 +132,8 @@ def test_matrix() -> None:
         *(set(engine.supports) for engine in engines)
     )
     table = [
-        "| Expression | Operation | Core | Shodan | Censys |",
-        "| --- | --- | :---: | :---: | :---: |",
+        "| Expression | Operation | Core | Shodan | Censys | LeakIX |",
+        "| --- | --- | :---: | :---: | :---: | :---: |",
     ]
     for field, op in matrix_operations:
         markers = [

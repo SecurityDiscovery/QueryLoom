@@ -4,7 +4,7 @@ A typed Python expression library for provider-specific search queries.
 SecurityDiscovery · Private preview · Python 3.12+ · No runtime dependencies
 
 Build an immutable expression once, inspect the operations it needs, and compile
-it to a Shodan or Censys search string. QueryLoom only renders queries; it makes
+it to a Shodan, Censys, or LeakIX search string. QueryLoom only renders queries; it makes
 no network requests.
 
 ```python
@@ -32,10 +32,12 @@ Python's `and`, `or` and `not` raise a type error on expressions.
 
 ## Provider adapters
 
-Use the ready-made `shodan` and `censys` instances, or instantiate the `Shodan`
-and `Censys` classes yourself. The Censys adapter emits Censys Query Language
-(CenQL) for the current Censys Platform. Its default fields target host records;
-custom mappings can also target web-property or certificate fields.
+Use the ready-made `shodan`, `censys`, and `leakix` instances, or instantiate
+the `Shodan`, `Censys`, and `LeakIX` classes yourself. The Censys adapter emits
+Censys Query Language (CenQL) for the current Censys Platform. Its default
+fields target host records; custom mappings can also target web-property or
+certificate fields. The LeakIX adapter emits YQL using its documented global
+fields.
 
 Fields are typed descriptors rather than an enum allow-list. `Field.TITLE` and
 `Field.STATUS` retain the familiar names, while `Field("service.port", int)`
@@ -44,11 +46,11 @@ turn those field names into expression factories.
 
 The default shared fields map as follows:
 
-| Logical field | Type | Shodan | Censys |
-| --- | --- | --- | --- |
-| `http.title` | string | `http.title` | `host.services.endpoints.http.html_title` |
-| `http.status` | integer | `http.status` | `host.services.endpoints.http.status_code` |
-| `http.favicon.mmh3` | integer | `http.favicon.hash` | — |
+| Logical field | Type | Shodan | Censys | LeakIX |
+| --- | --- | --- | --- | --- |
+| `http.title` | string | `http.title` | `host.services.endpoints.http.html_title` | `http.title` |
+| `http.status` | integer | `http.status` | `host.services.endpoints.http.status_code` | `http.status` |
+| `http.favicon.mmh3` | integer | `http.favicon.hash` | — | — |
 
 Censys Platform documents MD5 and SHA-256 favicon hashes, not a
 Shodan-compatible MMH3 field. Censys therefore rejects `http.favicon.mmh3`
@@ -106,26 +108,39 @@ exclusive lower bound: for example, `http.status >= 400` becomes
 `http.status:>399`. Shodan's `OR` operator requires a Corporate or Enterprise
 plan, as documented by Shodan.
 
+LeakIX `:=` conditions provide precise text equality, while a quoted field value
+uses its native text matching. Added `+` groups are required for AND, optional
+groups represent OR, and `-` groups represent NOT. Integer `>=` again uses an
+exclusive lower bound. LeakIX currently documents no favicon field, and the
+adapter does not claim whole-title prefix matching.
+
+```python
+from queryloom import Query, http, leakix
+
+query = Query().where(http.title.contains("Home"), http.status >= 400)
+assert query.compile(leakix) == '(+(http.title:"Home") +(http.status:>399))'
+```
+
 ## Support matrix
 
 A check mark means the adapter implements the operation. A dash means compiling
 raises `UnsupportedOperation`; the compiler does not silently substitute an
 approximate match.
 
-| Expression | Operation | Core | Shodan | Censys |
-| --- | --- | :---: | :---: | :---: |
-| `http.title` | `equals` | ✓ | — | ✓ |
-| `http.title` | `contains` | ✓ | ✓ | ✓ |
-| `http.title` | `starts_with` | ✓ | — | ✓ |
-| `http.status` | `equals` | ✓ | ✓ | ✓ |
-| `http.status` | `>=` | ✓ | ✓ | ✓ |
-| `http.status` | `<` | ✓ | ✓ | ✓ |
-| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — |
-| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — |
-| `http.favicon.mmh3` | `<` | ✓ | ✓ | — |
-| Group | `AND` | ✓ | ✓ | ✓ |
-| Group | `OR` | ✓ | ✓ | ✓ |
-| Group | `NOT` | ✓ | ✓ | ✓ |
+| Expression | Operation | Core | Shodan | Censys | LeakIX |
+| --- | --- | :---: | :---: | :---: | :---: |
+| `http.title` | `equals` | ✓ | — | ✓ | ✓ |
+| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ |
+| `http.title` | `starts_with` | ✓ | — | ✓ | — |
+| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ |
+| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ |
+| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ |
+| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — |
+| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — |
+| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — |
+| Group | `AND` | ✓ | ✓ | ✓ | ✓ |
+| Group | `OR` | ✓ | ✓ | ✓ | ✓ |
+| Group | `NOT` | ✓ | ✓ | ✓ | ✓ |
 
 Status accepts integers from 100 through 599. The expression `http.status != 200`
 requires equality and NOT. Exact equality and substring matching are distinct.

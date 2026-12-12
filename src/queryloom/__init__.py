@@ -1,4 +1,4 @@
-from .adapters import Censys, ProviderField, Shodan, censys, shodan
+from .adapters import Censys, LeakIX, ProviderField, Shodan, censys, leakix, shodan
 from .model import (
     Capabilities,
     Condition,
@@ -21,6 +21,7 @@ __all__ = [
     "Engine",
     "Expression",
     "Field",
+    "LeakIX",
     "Logic",
     "Op",
     "ProviderField",
@@ -30,6 +31,7 @@ __all__ = [
     "censys",
     "http",
     "integer",
+    "leakix",
     "shodan",
     "text",
 ]

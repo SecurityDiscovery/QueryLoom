@@ -173,5 +173,44 @@ class Censys(_ProviderAdapter):
         return f"not ({child})"
 
 
+class LeakIX(_ProviderAdapter):
+    """Compile expressions to LeakIX YQL using its global search fields."""
+
+    name = "LeakIX"
+    _default_fields: ClassVar[Mapping[str, ProviderField]] = {
+        "http.title": ProviderField("http.title", str),
+        "http.status": ProviderField("http.status", int),
+    }
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
+    _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
+
+    def _text(self, target: str, expr: Condition) -> str:
+        assert isinstance(expr.value, str)
+        if expr.op is Op.EQ:
+            return f"{target}:={_quote(expr.value)}"
+        if expr.op is Op.CONTAINS:
+            return f"{target}:{_quote(expr.value)}"
+        _unsupported(self.name, expr)
+
+    def _integer(self, target: str, expr: Condition) -> str:
+        assert type(expr.value) is int
+        if expr.op is Op.EQ:
+            return f"{target}:{expr.value}"
+        if expr.op is Op.GE:
+            return f"{target}:>{expr.value - 1}"
+        if expr.op is Op.LT:
+            return f"{target}:<{expr.value}"
+        _unsupported(self.name, expr)
+
+    def combine(self, left: str, right: str, *, require_all: bool) -> str:
+        if require_all:
+            return f"(+({left}) +({right}))"
+        return f"(({left}) ({right}))"
+
+    def negate(self, child: str) -> str:
+        return f"-({child})"
+
+
 shodan = Shodan()
 censys = Censys()
+leakix = LeakIX()
