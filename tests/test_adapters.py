@@ -80,6 +80,16 @@ def test_censys_regex_literals() -> None:
     )
 
 
+def test_censys_regex_string_escaping() -> None:
+    query = Query().where(http.title.contains('Admin "Console" \\ `bot`\nnext'))
+    output = query.compile(censys)
+    assert 'Admin\\\\ \\"Console\\"' in output
+    assert "\\\\\\\\ `bot`" in output
+    assert "\\\\nnext" in output
+    assert output.endswith('"')
+    assert "\n" not in output
+
+
 @pytest.mark.parametrize(
     ("engine", "expected"),
     [
