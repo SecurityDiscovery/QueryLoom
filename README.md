@@ -44,46 +44,97 @@ Fields are typed descriptors rather than an enum allow-list. `Field.TITLE` and
 can define any additional integer field. The `text()` and `integer()` helpers
 turn those field names into expression factories.
 
-The native mappings are:
+## Compatibility matrix
 
-| Engine | Logical field | Type | Engine field |
-| --- | --- | --- | --- |
-| Shodan | `http.title` | string | `http.title` |
-| Shodan | `http.status` | integer | `http.status` |
-| Shodan | `http.content_length` | integer | — |
-| Shodan | `http.body_hash.mmh3` | integer | `http.html_hash` |
-| Shodan | `http.body_hash.sha256` | string | — |
-| Shodan | `http.server` | string | — |
-| Shodan | `service.product` | string | `product` |
-| Shodan | `network.hostname` | string | `hostname` |
-| Shodan | `tls.cert.subject` | string | `ssl.cert.subject` |
-| Shodan | `tls.cert.issuer` | string | `ssl.cert.issuer` |
-| Shodan | `tls.jarm` | string | `ssl.jarm` |
-| Shodan | `http.favicon.mmh3` | integer | `http.favicon.hash` |
-| Censys | `http.title` | string | `host.services.endpoints.http.html_title` |
-| Censys | `http.status` | integer | `host.services.endpoints.http.status_code` |
-| Censys | `http.content_length` | integer | `host.services.endpoints.http.body_size` |
-| Censys | `http.body_hash.mmh3` | integer | — |
-| Censys | `http.body_hash.sha256` | string | `host.services.endpoints.http.body_hash_sha256` |
-| Censys | `http.server` | string | keyed `host.services.endpoints.http.headers` |
-| Censys | `service.product` | string | `host.services.software.product` |
-| Censys | `network.hostname` | string | `host.dns.names` |
-| Censys | `tls.cert.subject` | string | `host.services.cert.parsed.subject_dn` |
-| Censys | `tls.cert.issuer` | string | `host.services.cert.parsed.issuer_dn` |
-| Censys | `tls.jarm` | string | `host.services.jarm.fingerprint` |
-| Censys | `http.favicon.mmh3` | integer | — |
-| LeakIX | `http.title` | string | `http.title` |
-| LeakIX | `http.status` | integer | `http.status` |
-| LeakIX | `http.content_length` | integer | `http.length` |
-| LeakIX | `http.body_hash.mmh3` | integer | — |
-| LeakIX | `http.body_hash.sha256` | string | — |
-| LeakIX | `http.server` | string | `http.header.server` |
-| LeakIX | `service.product` | string | `service.software.name` |
-| LeakIX | `network.hostname` | string | `host` |
-| LeakIX | `tls.cert.subject` | string | `ssl.certificate.cn` |
-| LeakIX | `tls.cert.issuer` | string | `ssl.certificate.issuer_name` |
-| LeakIX | `tls.jarm` | string | `ssl.jarm` |
-| LeakIX | `http.favicon.mmh3` | integer | — |
+A check mark means the adapter implements the operation. A dash means compiling
+raises `UnsupportedOperation`; the compiler does not silently substitute an
+approximate match.
+
+| Expression | Operation | Core | Shodan | Censys | LeakIX |
+| --- | --- | :---: | :---: | :---: | :---: |
+| `http.title` | `equals` | ✓ | — | ✓ | ✓ |
+| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ |
+| `http.title` | `starts_with` | ✓ | — | ✓ | — |
+| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ |
+| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ |
+| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ |
+| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — |
+| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — |
+| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — |
+| Group | `AND` | ✓ | ✓ | ✓ | ✓ |
+| Group | `OR` | ✓ | ✓ | ✓ | ✓ |
+| Group | `NOT` | ✓ | ✓ | ✓ | ✓ |
+
+Status accepts integers from 100 through 599. The expression `http.status != 200`
+requires equality and NOT. Exact equality and substring matching are distinct.
+
+## Native mappings
+
+Every logical field has one value type. The provider tables below map it to the
+native field used to render a query; rows are omitted where an engine has no
+mapping.
+
+### Logical fields
+
+| Logical field | Type |
+| --- | --- |
+| `http.title` | string |
+| `http.status` | integer |
+| `http.content_length` | integer |
+| `http.body_hash.mmh3` | integer |
+| `http.body_hash.sha256` | string |
+| `http.server` | string |
+| `service.product` | string |
+| `network.hostname` | string |
+| `tls.cert.subject` | string |
+| `tls.cert.issuer` | string |
+| `tls.jarm` | string |
+| `http.favicon.mmh3` | integer |
+
+### Shodan
+
+| Logical field | Shodan field |
+| --- | --- |
+| `http.title` | `http.title` |
+| `http.status` | `http.status` |
+| `http.body_hash.mmh3` | `http.html_hash` |
+| `service.product` | `product` |
+| `network.hostname` | `hostname` |
+| `tls.cert.subject` | `ssl.cert.subject` |
+| `tls.cert.issuer` | `ssl.cert.issuer` |
+| `tls.jarm` | `ssl.jarm` |
+| `http.favicon.mmh3` | `http.favicon.hash` |
+
+### Censys
+
+| Logical field | Censys field |
+| --- | --- |
+| `http.title` | `host.services.endpoints.http.html_title` |
+| `http.status` | `host.services.endpoints.http.status_code` |
+| `http.content_length` | `host.services.endpoints.http.body_size` |
+| `http.body_hash.sha256` | `host.services.endpoints.http.body_hash_sha256` |
+| `http.server` | keyed `host.services.endpoints.http.headers` |
+| `service.product` | `host.services.software.product` |
+| `network.hostname` | `host.dns.names` |
+| `tls.cert.subject` | `host.services.cert.parsed.subject_dn` |
+| `tls.cert.issuer` | `host.services.cert.parsed.issuer_dn` |
+| `tls.jarm` | `host.services.jarm.fingerprint` |
+
+### LeakIX
+
+| Logical field | LeakIX field |
+| --- | --- |
+| `http.title` | `http.title` |
+| `http.status` | `http.status` |
+| `http.content_length` | `http.length` |
+| `http.server` | `http.header.server` |
+| `service.product` | `service.software.name` |
+| `network.hostname` | `host` |
+| `tls.cert.subject` | `ssl.certificate.cn` |
+| `tls.cert.issuer` | `ssl.certificate.issuer_name` |
+| `tls.jarm` | `ssl.jarm` |
+
+### Native mapping notes
 
 Censys Platform documents MD5 and SHA-256 favicon hashes, not a
 Shodan-compatible MMH3 field. Censys therefore rejects `http.favicon.mmh3`
@@ -165,30 +216,6 @@ from queryloom import Query, http, leakix
 query = Query().where(http.title.contains("Home"), http.status >= 400)
 assert query.compile(leakix) == '(+(http.title:"Home") +(http.status:>399))'
 ```
-
-## Support matrix
-
-A check mark means the adapter implements the operation. A dash means compiling
-raises `UnsupportedOperation`; the compiler does not silently substitute an
-approximate match.
-
-| Expression | Operation | Core | Shodan | Censys | LeakIX |
-| --- | --- | :---: | :---: | :---: | :---: |
-| `http.title` | `equals` | ✓ | — | ✓ | ✓ |
-| `http.title` | `contains` | ✓ | ✓ | ✓ | ✓ |
-| `http.title` | `starts_with` | ✓ | — | ✓ | — |
-| `http.status` | `equals` | ✓ | ✓ | ✓ | ✓ |
-| `http.status` | `>=` | ✓ | ✓ | ✓ | ✓ |
-| `http.status` | `<` | ✓ | ✓ | ✓ | ✓ |
-| `http.favicon.mmh3` | `equals` | ✓ | ✓ | — | — |
-| `http.favicon.mmh3` | `>=` | ✓ | ✓ | — | — |
-| `http.favicon.mmh3` | `<` | ✓ | ✓ | — | — |
-| Group | `AND` | ✓ | ✓ | ✓ | ✓ |
-| Group | `OR` | ✓ | ✓ | ✓ | ✓ |
-| Group | `NOT` | ✓ | ✓ | ✓ | ✓ |
-
-Status accepts integers from 100 through 599. The expression `http.status != 200`
-requires equality and NOT. Exact equality and substring matching are distinct.
 
 ## Compatibility checks
 
