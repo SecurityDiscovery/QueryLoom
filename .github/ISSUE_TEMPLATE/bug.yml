@@ -1,0 +1,26 @@
+name: Bug report
+description: Report unexpected behavior with a minimal offline example.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For vulnerabilities, follow the [security policy](https://github.com/SecurityDiscovery/QueryLoom/security/policy).
+        Use invented values and remove secrets, private logs and customer information.
+  - type: input
+    id: versions
+    attributes:
+      label: QueryLoom version or commit and Python version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal offline reproduction
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true

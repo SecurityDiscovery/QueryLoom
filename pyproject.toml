@@ -4,8 +4,21 @@ version = "0.1.0"
 description = "Typed search expressions and provider capability checks"
 requires-python = ">=3.12"
 readme = "README.md"
-classifiers = ["Private :: Do Not Upload", "Typing :: Typed"]
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "Security Discovery LLC" }]
+classifiers = [
+    "Private :: Do Not Upload",
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3 :: Only",
+    "Typing :: Typed",
+]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/SecurityDiscovery/QueryLoom"
+Issues = "https://github.com/SecurityDiscovery/QueryLoom/issues"
+Security = "https://github.com/SecurityDiscovery/QueryLoom/security/policy"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

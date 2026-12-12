@@ -1,0 +1,15 @@
+name: Feature proposal
+description: Suggest an improvement to QueryLoom.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem do you want to solve?
+      description: Use fictional examples and omit sensitive information.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would improve the experience?
+      description: Include any compatibility concerns or alternatives.

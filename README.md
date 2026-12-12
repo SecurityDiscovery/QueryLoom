@@ -1,7 +1,7 @@
 # QueryLoom
 
 A typed Python expression library for provider-specific search queries.
-SecurityDiscovery · Private preview · Python 3.12+ · No runtime dependencies
+SecurityDiscovery · Preview · Python 3.12+ · No runtime dependencies
 
 Build an immutable expression once, inspect the operations it needs, and compile
 it to a Shodan, Censys, LeakIX, or ZoomEye search string. QueryLoom only renders queries; it makes
@@ -281,6 +281,18 @@ Inspect `query.requirements - engine.supports` to see missing operations
 without compiling. The compiler raises `UnsupportedOperation` before rendering
 if any are missing. Diagnostics omit literal values. An empty query raises
 `ValueError` on compilation.
+
+## Community
+
+Read the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
+For suspected vulnerabilities, use the [private reporting instructions](SECURITY.md).
+
+## License
+
+Copyright © 2026 Security Discovery LLC.
+
+QueryLoom is licensed under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`). It comes without warranty. See the license for the full terms.
 
 ## Development
 
