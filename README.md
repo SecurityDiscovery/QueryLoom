@@ -30,6 +30,36 @@ Each call to `where()` creates a new query. Commas combine conditions with AND.
 Use `&`, `|` and `~` for grouping, with parentheses around comparisons.
 Python's `and`, `or` and `not` raise a type error on expressions.
 
+## Compile one query to every engine
+
+Keep the query as a provider-neutral expression and compile it for each engine:
+the same conditions can target services with titles containing `Jenkins` and
+HTTP status `200` without changing the request.
+
+```python
+from queryloom import Query, censys, http, leakix, shodan
+
+query = Query().where(
+    http.title.contains("Jenkins"),
+    http.status == 200,
+)
+
+assert query.compile(shodan) == (
+    '(http.title:"Jenkins" http.status:200)'
+)
+assert query.compile(censys) == (
+    '(host.services.endpoints.http.html_title=~"Jenkins" '
+    "and host.services.endpoints.http.status_code=200)"
+)
+assert query.compile(leakix) == (
+    '(+(http.title:"Jenkins") +(http.status:200))'
+)
+```
+
+The result differs only in each engine's field names, operators, and boolean
+grouping. Use custom `ProviderField` mappings when a deployment needs
+provider-native fields beyond the shared defaults.
+
 ## Provider adapters
 
 Use the ready-made `shodan`, `censys`, and `leakix` instances, or instantiate
