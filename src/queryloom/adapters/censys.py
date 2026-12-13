@@ -32,6 +32,17 @@ class Censys(ProviderAdapter):
         "http.content_length": ProviderField(
             "host.services.endpoints.http.body_size", int
         ),
+        "http.content_type": ProviderField(
+            "host.services.endpoints.http.headers",
+            str,
+            key="Content-Type",
+        ),
+        "http.favicon.md5": ProviderField(
+            "host.services.endpoints.http.favicons.hash_md5", str
+        ),
+        "http.favicon.sha256": ProviderField(
+            "host.services.endpoints.http.favicons.hash_sha256", str
+        ),
         "http.body_hash.sha256": ProviderField(
             "host.services.endpoints.http.body_hash_sha256", str
         ),
@@ -44,13 +55,24 @@ class Censys(ProviderAdapter):
         "tls.cert.issuer": ProviderField("host.services.cert.parsed.issuer_dn", str),
         "tls.jarm": ProviderField("host.services.jarm.fingerprint", str),
     }
-    _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.PREFIX})
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.PREFIX, Op.EXISTS})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
+
+    def _header_target(self, name: str) -> ProviderField:
+        return ProviderField(
+            "host.services.endpoints.http.headers",
+            str,
+            key=name,
+            text_ops=self._text_ops,
+        )
 
     def _text(self, target: ProviderField, expr: Condition) -> str:
         assert isinstance(expr.value, str)
         if target.key is not None:
-            return f"{target.name}:(key={quote_literal(target.key)} and {self._text_match('value', expr)})"
+            key = quote_literal(target.key)
+            if expr.op is Op.EXISTS:
+                return f"{target.name}:(key={key} and value:*)"
+            return f"{target.name}:(key={key} and {self._text_match('value', expr)})"
         return self._text_match(target.name, expr)
 
     def _text_match(self, target: str, expr: Condition) -> str:
@@ -59,8 +81,10 @@ class Censys(ProviderAdapter):
             return f"{target}={quote_literal(expr.value)}"
         if expr.op is Op.CONTAINS:
             return f"{target}=~{_censys_regex(expr.value)}"
-        assert expr.op is Op.PREFIX
-        return f"{target}=~{_censys_regex(expr.value, prefix=True)}"
+        if expr.op is Op.PREFIX:
+            return f"{target}=~{_censys_regex(expr.value, prefix=True)}"
+        assert expr.op is Op.EXISTS
+        return f"{target}:*"
 
     def _integer(self, target: ProviderField, expr: Condition) -> str:
         assert type(expr.value) is int

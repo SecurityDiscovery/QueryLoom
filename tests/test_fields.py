@@ -42,6 +42,11 @@ def test_invalid_field_names(name: str) -> None:
         ProviderField(name, str)
 
 
+def test_invalid_field_key() -> None:
+    with pytest.raises(ValueError, match="keys"):
+        Field("custom.field", str, key="bad\0key")
+
+
 @pytest.mark.parametrize("value_type", [str, int])
 def test_provider_field_types(value_type: type[str] | type[int]) -> None:
     assert ProviderField("custom.field", value_type).value_type is value_type

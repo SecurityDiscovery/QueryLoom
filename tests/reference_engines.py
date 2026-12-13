@@ -22,7 +22,7 @@ class Memory:
         }
     )
 
-    def condition(self, expr: Condition) -> Predicate:
+    def condition(self, expr: Condition, *, strict: bool = True) -> Predicate:
         def matches(row: Mapping[str, object]) -> bool:
             actual = row.get(expr.field.value)
             value = expr.value
@@ -43,6 +43,9 @@ class Memory:
             return actual == value
 
         return matches
+
+    def supports_condition(self, field: Field, op: Op, *, strict: bool = True) -> bool:
+        return (field, op) in self.supports
 
     def combine(
         self, left: Predicate, right: Predicate, *, require_all: bool
@@ -72,7 +75,7 @@ class SQLite:
     }
     supports: Capabilities = frozenset(_templates) | frozenset(Logic)
 
-    def condition(self, expr: Condition) -> SQL:
+    def condition(self, expr: Condition, *, strict: bool = True) -> SQL:
         template = self._templates[expr.field, expr.op]
         guard = (
             "typeof(http_title) = 'text'"
@@ -80,6 +83,9 @@ class SQLite:
             else "typeof(http_status) = 'integer'"
         )
         return SQL(f"({guard} AND {template})", (expr.value,))
+
+    def supports_condition(self, field: Field, op: Op, *, strict: bool = True) -> bool:
+        return (field, op) in self.supports
 
     def combine(self, left: SQL, right: SQL, *, require_all: bool) -> SQL:
         op = "AND" if require_all else "OR"

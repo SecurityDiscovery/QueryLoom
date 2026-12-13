@@ -142,16 +142,22 @@ mapping.
 | `http.title` | string |
 | `http.status` | integer |
 | `http.content_length` | integer |
+| `http.content_type` | string |
+| `http.url` | string |
+| `http.free_text` | string |
 | `http.body_hash.mmh3` | integer |
 | `http.body_hash.md5` | string |
 | `http.body_hash.sha256` | string |
 | `http.server` | string |
 | `service.product` | string |
+| `service.technology` | string |
 | `network.hostname` | string |
 | `tls.cert.subject` | string |
 | `tls.cert.issuer` | string |
 | `tls.jarm` | string |
 | `http.favicon.mmh3` | integer |
+| `http.favicon.md5` | string |
+| `http.favicon.sha256` | string |
 
 ### Shodan
 
@@ -174,6 +180,9 @@ mapping.
 | `http.title` | `host.services.endpoints.http.html_title` |
 | `http.status` | `host.services.endpoints.http.status_code` |
 | `http.content_length` | `host.services.endpoints.http.body_size` |
+| `http.content_type` | keyed `host.services.endpoints.http.headers` (`Content-Type`) |
+| `http.favicon.md5` | `host.services.endpoints.http.favicons.hash_md5` |
+| `http.favicon.sha256` | `host.services.endpoints.http.favicons.hash_sha256` |
 | `http.body_hash.sha256` | `host.services.endpoints.http.body_hash_sha256` |
 | `http.server` | keyed `host.services.endpoints.http.headers` |
 | `service.product` | `host.services.software.product` |
@@ -203,6 +212,8 @@ mapping.
 | `http.title` | `title` |
 | `http.status` | `http.header.status_code` |
 | `http.body_hash.md5` | `http.body_hash` |
+| `http.content_type` | `http.header.content_type` |
+| `http.favicon.md5` | `iconhash` |
 | `http.server` | `http.header.server` |
 | `service.product` | `product` |
 | `network.hostname` | `hostname` |
@@ -232,6 +243,9 @@ mapping.
 | `http.title` | `http.title` |
 | `http.status` | `http.status_code` |
 | `http.content_length` | `http.content_length` |
+| `http.content_type` | `http.headers.content_type` |
+| `http.favicon.sha256` | `http.favicon.hash_sha256` |
+| `http.url` | `uri` |
 | `http.body_hash.sha256` | `http.body_sha256` |
 | `http.server` | `http.headers.server` |
 | `service.product` | `tag.name` |
@@ -305,6 +319,13 @@ Quoted literals have their quotes and backslashes escaped. Censys substring and
 prefix matches use CenQL's `=~` operator with safely double-escaped regular
 expressions. CenQL regex matches are unanchored by default; prefix matching adds
 `^` at the start. Integer range bounds are quoted as required by CenQL.
+
+`Query.compile` defaults to `strict=True`, so a condition must preserve its
+semantics. Pass `query.compile(engine, strict=False)` when a broadened result is
+acceptable: only exact text matches are then rewritten to containment. Prefix
+and range conditions are never broadened automatically. Header matching uses
+`header("X-App").contains(...)` and `header("X-App").exists()` where a provider
+exposes keyed headers.
 
 Shodan title filters support text containment but cannot preserve exact-title or
 prefix matching, so those operations are rejected. Native keyword-like fields
