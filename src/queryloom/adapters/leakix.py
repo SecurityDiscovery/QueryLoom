@@ -30,6 +30,9 @@ class LeakIX(ProviderAdapter):
     _text_ops = frozenset({Op.EQ, Op.CONTAINS})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
 
+    def _header_target(self, name: str) -> ProviderField:
+        return ProviderField(f"http.header.{name.lower()}", str)
+
     def _text(self, target: ProviderField, expr: Condition) -> str:
         assert isinstance(expr.value, str)
         if expr.op is Op.EQ:

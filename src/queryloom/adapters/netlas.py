@@ -27,6 +27,18 @@ class Netlas(ProviderAdapter):
         ),
         "http.status": ProviderField("http.status_code", int),
         "http.content_length": ProviderField("http.content_length", int),
+        "http.content_type": ProviderField(
+            "http.headers.content_type",
+            str,
+            text_ops=TEXT_CONTAINS_OPS,
+            exact_name="http.headers.content_type.keyword",
+        ),
+        "http.favicon.sha256": ProviderField(
+            "http.favicon.hash_sha256",
+            str,
+            text_ops=KEYWORD_OPS,
+        ),
+        "http.url": ProviderField("uri", str, text_ops=KEYWORD_OPS),
         "http.body_hash.sha256": ProviderField(
             "http.body_sha256", str, text_ops=KEYWORD_OPS
         ),
@@ -57,11 +69,22 @@ class Netlas(ProviderAdapter):
         ),
         "tls.jarm": ProviderField("jarm", str, text_ops=KEYWORD_OPS),
     }
-    _text_ops = frozenset({Op.EQ, Op.CONTAINS})
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.EXISTS})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
+
+    def _header_target(self, name: str) -> ProviderField:
+        native_name = name.lower().replace("-", "_")
+        return ProviderField(
+            f"http.headers.{native_name}",
+            str,
+            text_ops=frozenset({Op.EQ, Op.CONTAINS, Op.EXISTS}),
+            exact_name=f"http.headers.{native_name}.keyword",
+        )
 
     def _text(self, target: ProviderField, expr: Condition) -> str:
         assert isinstance(expr.value, str)
+        if expr.op is Op.EXISTS:
+            return f"{target.name}:*"
         if expr.op is Op.EQ:
             field_name = target.exact_name or target.name
             return f"{field_name}:{quote_literal(expr.value)}"

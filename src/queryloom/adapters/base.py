@@ -88,22 +88,67 @@ class ProviderAdapter(ABC):
         }
         self.supports: Capabilities = frozenset({*Logic}) | conditions
 
-    def _text_ops_for(self, target: ProviderField) -> frozenset[Op]:
+    def _native_text_ops(self, target: ProviderField) -> frozenset[Op]:
         return self._text_ops if target.text_ops is None else target.text_ops
 
-    def condition(self, expr: Condition) -> str:
-        target = self._fields.get(expr.field.value)
+    def _text_ops_for(
+        self, target: ProviderField, *, strict: bool = True
+    ) -> frozenset[Op]:
+        native = self._native_text_ops(target)
+        if strict or Op.CONTAINS not in native:
+            return native
+        return native | frozenset({Op.EQ})
+
+    def _target(self, field: Field) -> ProviderField | None:
+        target = self._fields.get(field.value)
+        if target is not None:
+            return target
+        if field.value.startswith("http.header."):
+            header_name = field.key or field.value.removeprefix("http.header.")
+            return self._header_target(header_name)
+        return None
+
+    def _header_target(self, name: str) -> ProviderField | None:
+        return None
+
+    def supports_condition(self, field: Field, op: Op, *, strict: bool = True) -> bool:
+        target = self._target(field)
+        if target is None or target.value_type is not field.value_type:
+            return False
+        operations = (
+            self._text_ops_for(target, strict=strict)
+            if target.value_type is str
+            else self._integer_ops
+        )
+        return op in operations
+
+    def condition(self, expr: Condition, *, strict: bool = True) -> str:
+        target = self._target(expr.field)
         if target is None or target.value_type is not expr.field.value_type:
             unsupported(self.name, expr)
         if target.value_type is str:
             assert isinstance(expr.value, str)
-            if expr.op not in self._text_ops_for(target):
-                unsupported(self.name, expr)
-            return self._text(target, expr)
+            operation = self._text_operation(target, expr, strict=strict)
+            return self._text(target, Condition(expr.field, operation, expr.value))
         assert type(expr.value) is int
         if expr.op not in self._integer_ops:
             unsupported(self.name, expr)
         return self._integer(target, expr)
+
+    def _text_operation(
+        self, target: ProviderField, expr: Condition, *, strict: bool
+    ) -> Op:
+        native = self._native_text_ops(target)
+        if (
+            expr.op is Op.EQ
+            and not strict
+            and Op.EQ not in native
+            and Op.CONTAINS in native
+        ):
+            return Op.CONTAINS
+        if expr.op not in self._text_ops_for(target, strict=strict):
+            unsupported(self.name, expr)
+        return expr.op
 
     @abstractmethod
     def _text(self, target: ProviderField, expr: Condition) -> str: ...

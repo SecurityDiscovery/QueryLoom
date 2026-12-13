@@ -14,6 +14,8 @@ class ZoomEye(ComparisonAdapter):
         "http.title": ProviderField("title", str),
         "http.status": ProviderField("http.header.status_code", int),
         "http.body_hash.md5": ProviderField("http.body_hash", str),
+        "http.content_type": ProviderField("http.header.content_type", str),
+        "http.favicon.md5": ProviderField("iconhash", str),
         "http.server": ProviderField("http.header.server", str),
         "service.product": ProviderField("product", str),
         "network.hostname": ProviderField("hostname", str),
@@ -22,3 +24,6 @@ class ZoomEye(ComparisonAdapter):
         "tls.jarm": ProviderField("ssl.jarm", str),
         "http.favicon.mmh3": ProviderField("iconhash", int),
     }
+
+    def _header_target(self, name: str) -> ProviderField:
+        return ProviderField(f"http.header.{name}", str)
