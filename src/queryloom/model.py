@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Never, Protocol
+from typing import ClassVar, Never, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +34,11 @@ class Field:
     FAVICON_SHA256: ClassVar[Field]
     URL: ClassVar[Field]
     FREE_TEXT: ClassVar[Field]
+    BODY: ClassVar[Field]
+    PROTOCOL: ClassVar[Field]
+    PORT: ClassVar[Field]
+    COUNTRY: ClassVar[Field]
+    TLS_PRESENT: ClassVar[Field]
 
     def __post_init__(self) -> None:
         if self.key is not None and (not self.key or "\0" in self.key):
@@ -70,6 +75,11 @@ Field.FAVICON_MD5 = Field("http.favicon.md5", str)
 Field.FAVICON_SHA256 = Field("http.favicon.sha256", str)
 Field.URL = Field("http.url", str)
 Field.FREE_TEXT = Field("http.free_text", str)
+Field.BODY = Field("http.body", str)
+Field.PROTOCOL = Field("service.protocol", str)
+Field.PORT = Field("service.port", int)
+Field.COUNTRY = Field("network.country", str)
+Field.TLS_PRESENT = Field("tls.present", str)
 
 
 class Op(StrEnum):
@@ -79,6 +89,7 @@ class Op(StrEnum):
     GE = ">="
     LT = "<"
     EXISTS = "exists"
+    MATCH = "matches"
 
 
 class Expression:
@@ -116,7 +127,7 @@ class Condition(Expression):
 
 
 def _check(expr: Expression) -> None:
-    if not isinstance(expr, Condition | Junction | Negation):
+    if not isinstance(expr, Condition | Junction | Negation | Scoped):
         raise TypeError("Expected a query expression")
 
 
@@ -139,6 +150,31 @@ class Negation(Expression):
         _check(self.child)
 
 
+class Scope(StrEnum):
+    SERVICE = "service"
+    ENDPOINT = "endpoint"
+
+
+@dataclass(frozen=True, slots=True)
+class Scoped(Expression):
+    scope: Scope
+    child: Expression
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.scope, Scope):
+            raise TypeError("Expected a Scope")
+        _check(self.child)
+
+
+def within(scope: Scope | str, first: Expression, *rest: Expression) -> Scoped:
+    """Require predicates to match one service or endpoint rather than one host."""
+    _check(first)
+    child = first
+    for expr in rest:
+        child = child & expr
+    return Scoped(Scope(scope), child)
+
+
 class TextField:
     """An expression factory for a logical string field."""
 
@@ -154,6 +190,10 @@ class TextField:
 
     def contains(self, value: str) -> Condition:
         return Condition(self._field, Op.CONTAINS, value)
+
+    def matches(self, value: str) -> Condition:
+        """Use provider tokenized matching, distinct from literal substring matching."""
+        return Condition(self._field, Op.MATCH, value)
 
     def starts_with(self, value: str) -> Condition:
         return Condition(self._field, Op.PREFIX, value)
@@ -224,15 +264,19 @@ class _Http:
     server = TextField(Field.SERVER)
     url = TextField(Field.URL)
     free_text = TextField(Field.FREE_TEXT)
+    body = TextField(Field.BODY)
     favicon = _HttpFavicon()
 
 
 class _Service:
+    protocol = TextField(Field.PROTOCOL)
+    port = IntegerField(Field.PORT)
     product = TextField(Field.PRODUCT)
     technology = TextField(Field.TECHNOLOGY)
 
 
 class _Network:
+    country = TextField(Field.COUNTRY)
     hostname = TextField(Field.HOSTNAME)
 
 
@@ -242,6 +286,7 @@ class _TlsCert:
 
 
 class _Tls:
+    present = TextField(Field.TLS_PRESENT)
     cert = _TlsCert()
     jarm = TextField(Field.TLS_JARM)
 
@@ -262,16 +307,19 @@ class Logic(StrEnum):
     NOT = "NOT"
 
 
-type Capabilities = frozenset[tuple[Field, Op] | Logic]
+type Capabilities = frozenset[tuple[Field, Op] | Logic | Scope]
 
 
 def _requirements(expr: Expression) -> Capabilities:
-    requirements: set[tuple[Field, Op] | Logic] = set()
+    requirements: set[tuple[Field, Op] | Logic | Scope] = set()
     pending = [expr]
     while pending:
         node = pending.pop()
         if isinstance(node, Condition):
             requirements.add((node.field, node.op))
+        elif isinstance(node, Scoped):
+            requirements.add(node.scope)
+            pending.append(node.child)
         elif isinstance(node, Negation):
             requirements.add(Logic.NOT)
             pending.append(node.child)
@@ -295,6 +343,11 @@ class Engine[T](Protocol):
     def negate(self, child: T) -> T: ...
 
 
+@runtime_checkable
+class ScopedEngine[T](Protocol):
+    def scoped(self, scope: Scope, child: Expression, *, strict: bool = True) -> T: ...
+
+
 def _compile[T](expr: Expression, engine: Engine[T], *, strict: bool) -> T:
     pending = [(expr, False)]
     results: list[T] = []
@@ -302,6 +355,12 @@ def _compile[T](expr: Expression, engine: Engine[T], *, strict: bool) -> T:
         node, children_compiled = pending.pop()
         if isinstance(node, Condition):
             results.append(engine.condition(node, strict=strict))
+        elif isinstance(node, Scoped):
+            if not isinstance(engine, ScopedEngine):
+                raise UnsupportedOperation(
+                    f"{engine.name} does not support {node.scope.value} scopes"
+                )
+            results.append(engine.scoped(node.scope, node.child, strict=strict))
         elif isinstance(node, Negation):
             if children_compiled:
                 results.append(engine.negate(results.pop()))
@@ -343,7 +402,7 @@ class Query:
         return _requirements(self.expression)
 
     def _missing[T](self, engine: Engine[T], *, strict: bool) -> Capabilities:
-        def supported(requirement: tuple[Field, Op] | Logic) -> bool:
+        def supported(requirement: tuple[Field, Op] | Logic | Scope) -> bool:
             if not isinstance(requirement, tuple) or requirement in engine.supports:
                 return requirement in engine.supports
             field, op = requirement
@@ -361,7 +420,9 @@ class Query:
         missing = self._missing(engine, strict=strict)
         if missing:
             labels = sorted(
-                item.value if isinstance(item, Logic) else f"{item[0]} {item[1]}"
+                item.value
+                if isinstance(item, Logic | Scope)
+                else f"{item[0]} {item[1]}"
                 for item in missing
             )
             raise UnsupportedOperation(
