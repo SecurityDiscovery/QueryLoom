@@ -14,6 +14,7 @@ from queryloom import (
     Scoped,
     UnsupportedOperation,
     censys,
+    endpoint,
     fofa,
     header,
     http,
@@ -97,8 +98,8 @@ def test_host_and_web_profiles_have_distinct_endpoint_and_asset_mappings() -> No
         Query().where(tls.present.exists()).compile(web) == "web.tls.version_selected:*"
     )
     assert (
-        Query().where(service.protocol.equals("HTTP")).compile(web)
-        == 'web.endpoints.endpoint_type="HTTP"'
+        Query().where(within("endpoint", endpoint.type.equals("HTTP"))).compile(web)
+        == 'web.endpoints:(endpoint_type="HTTP")'
     )
     assert (
         Query().where(http.body.matches("API")).compile(web)
@@ -173,6 +174,22 @@ def test_web_profile_rejects_host_only_scope_and_country_instead_of_guessing() -
         Query().where(within("service", service.protocol.equals("HTTP"))).compile(web)
     with pytest.raises(UnsupportedOperation, match=r"network\.country"):
         Query().where(network.country.equals("China")).compile(web)
+
+
+def test_web_endpoint_type_is_distinct_from_host_service_protocol() -> None:
+    web = Censys(profile="web")
+    protocol = Query().where(service.protocol.equals("HTTP"))
+    assert protocol.compile(censys) == 'host.services.protocol="HTTP"'
+    assert protocol.requirements - web.supports == {(Field.PROTOCOL, Op.EQ)}
+    with pytest.raises(UnsupportedOperation, match=r"service\.protocol"):
+        protocol.compile(web)
+
+
+def test_flat_capabilities_do_not_validate_scope_placement() -> None:
+    query = Query().where(within("endpoint", network.country.equals("United States")))
+    assert not query.requirements - censys.supports
+    with pytest.raises(UnsupportedOperation, match=r"network\.country is outside"):
+        query.compile(censys)
 
 
 def test_exists_only_tls_does_not_claim_to_be_a_text_or_boolean_value() -> None:

@@ -36,6 +36,7 @@ class Field:
     FREE_TEXT: ClassVar[Field]
     BODY: ClassVar[Field]
     PROTOCOL: ClassVar[Field]
+    ENDPOINT_TYPE: ClassVar[Field]
     PORT: ClassVar[Field]
     COUNTRY: ClassVar[Field]
     TLS_PRESENT: ClassVar[Field]
@@ -77,6 +78,7 @@ Field.URL = Field("http.url", str)
 Field.FREE_TEXT = Field("http.free_text", str)
 Field.BODY = Field("http.body", str)
 Field.PROTOCOL = Field("service.protocol", str)
+Field.ENDPOINT_TYPE = Field("endpoint.type", str)
 Field.PORT = Field("service.port", int)
 Field.COUNTRY = Field("network.country", str)
 Field.TLS_PRESENT = Field("tls.present", str)
@@ -275,6 +277,10 @@ class _Service:
     technology = TextField(Field.TECHNOLOGY)
 
 
+class _Endpoint:
+    type = TextField(Field.ENDPOINT_TYPE)
+
+
 class _Network:
     country = TextField(Field.COUNTRY)
     hostname = TextField(Field.HOSTNAME)
@@ -293,6 +299,7 @@ class _Tls:
 
 http = _Http()
 service = _Service()
+endpoint = _Endpoint()
 network = _Network()
 tls = _Tls()
 
@@ -396,7 +403,7 @@ class Query:
 
     @property
     def requirements(self) -> Capabilities:
-        """Return distinct operations without including literal values."""
+        """Return distinct operations without literal values or scope placement."""
         if self.expression is None:
             return frozenset()
         return _requirements(self.expression)

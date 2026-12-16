@@ -125,7 +125,7 @@ class Censys(ProviderAdapter):
             }
         return {
             **self._web_fields,
-            "service.protocol": ProviderField("web.endpoints.endpoint_type", str),
+            "endpoint.type": ProviderField("web.endpoints.endpoint_type", str),
             "service.port": ProviderField("web.port", int),
             "tls.present": ProviderField(
                 "web.tls.version_selected", str, text_ops=frozenset({Op.EXISTS})

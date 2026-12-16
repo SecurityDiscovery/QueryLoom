@@ -80,9 +80,9 @@ Python's `and`, `or`, and `not` raise `TypeError` on expressions.
 
 ### Check provider support
 
-Use `query.requirements - engine.supports` to see which operations an adapter
-would reject. For example, an exact HTTP title match requires an operation
-that Shodan's title filter cannot express.
+Use `query.requirements - engine.supports` as a preliminary check for missing
+field, operator, and scope capabilities. For example, an exact HTTP title
+match requires an operation that Shodan's title filter cannot express.
 
 ```python
 from queryloom import Field, Op, Query, http, shodan
@@ -91,15 +91,21 @@ exact_title = Query().where(http.title.equals("Documentation"))
 assert exact_title.requirements - shodan.supports == {(Field.TITLE, Op.EQ)}
 ```
 
+The capability check sees each field and scope independently. An empty
+result can still leave an invalid combination, such as a host country filter
+inside an endpoint scope. Call `query.compile(engine)` to validate scope
+placement.
+
 ## Provider adapters
 
 Use the ready-made `shodan`, `censys`, `leakix`, `zoomeye`, `fofa`, and `netlas`
 instances, or instantiate the `Shodan`, `Censys`, `LeakIX`, `ZoomEye`, `Fofa`, and
 `Netlas` classes yourself. The Censys adapter emits Censys Query Language (CenQL)
-for the current Censys Platform. Its default
-fields target host records; custom mappings can also target web-property or
-certificate fields. The LeakIX adapter emits YQL using its documented global
-fields.
+for the current Censys Platform. Its default profile targets host records
+and supports `service.protocol`. Use `Censys(profile="web")` for web
+properties and `endpoint.type` for their endpoint classification. Custom
+mappings can also target certificate fields. The LeakIX adapter emits YQL
+using its documented global fields.
 
 Fields are typed descriptors rather than an enum allow-list. `Field.TITLE` and
 `Field.STATUS` retain the familiar names, while `Field("service.port", int)`
