@@ -71,7 +71,7 @@ class ProviderAdapter(ABC):
     _integer_ops: ClassVar[frozenset[Op]]
 
     def __init__(self, fields: Mapping[str, ProviderField] | None = None):
-        self._fields = {**self._default_fields, **(fields or {})}
+        self._fields = {**self._field_defaults(), **(fields or {})}
         for target in self._fields.values():
             if target.text_ops is not None and not target.text_ops <= self._text_ops:
                 raise ValueError(
@@ -87,6 +87,9 @@ class ProviderAdapter(ABC):
             )
         }
         self.supports: Capabilities = frozenset({*Logic}) | conditions
+
+    def _field_defaults(self) -> Mapping[str, ProviderField]:
+        return self._default_fields
 
     def _native_text_ops(self, target: ProviderField) -> frozenset[Op]:
         return self._text_ops if target.text_ops is None else target.text_ops

@@ -3,9 +3,20 @@
 import json
 import re
 from collections.abc import Mapping
-from typing import ClassVar
+from copy import copy
+from dataclasses import replace
+from typing import ClassVar, Literal
 
-from queryloom.model import Condition, Op
+from queryloom.model import (
+    Condition,
+    Expression,
+    Field,
+    Junction,
+    Op,
+    Query,
+    Scope,
+    UnsupportedOperation,
+)
 
 from .base import (
     ProviderAdapter,
@@ -55,12 +66,117 @@ class Censys(ProviderAdapter):
         "tls.cert.issuer": ProviderField("host.services.cert.parsed.issuer_dn", str),
         "tls.jarm": ProviderField("host.services.jarm.fingerprint", str),
     }
-    _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.PREFIX, Op.EXISTS})
+    _web_fields: ClassVar[Mapping[str, ProviderField]] = {
+        "http.title": ProviderField("web.endpoints.http.html_title", str),
+        "http.status": ProviderField("web.endpoints.http.status_code", int),
+        "http.content_length": ProviderField("web.endpoints.http.body_size", int),
+        "http.content_type": ProviderField(
+            "web.endpoints.http.headers", str, key="Content-Type"
+        ),
+        "http.favicon.md5": ProviderField("web.endpoints.http.favicons.hash_md5", str),
+        "http.favicon.sha256": ProviderField(
+            "web.endpoints.http.favicons.hash_sha256", str
+        ),
+        "http.body_hash.sha256": ProviderField(
+            "web.endpoints.http.body_hash_sha256", str
+        ),
+        "http.server": ProviderField("web.endpoints.http.headers", str, key="Server"),
+        "service.product": ProviderField("web.software.product", str),
+        "network.hostname": ProviderField("web.hostname", str),
+        "tls.cert.subject": ProviderField("web.cert.parsed.subject_dn", str),
+        "tls.cert.issuer": ProviderField("web.cert.parsed.issuer_dn", str),
+        "tls.jarm": ProviderField("web.jarm.fingerprint", str),
+    }
+    _text_ops = frozenset({Op.EQ, Op.CONTAINS, Op.PREFIX, Op.EXISTS, Op.MATCH})
     _integer_ops = frozenset({Op.EQ, Op.GE, Op.LT})
+
+    def __init__(
+        self,
+        fields: Mapping[str, ProviderField] | None = None,
+        *,
+        profile: Literal["host", "web"] = "host",
+    ):
+        if profile not in ("host", "web"):
+            raise ValueError("Censys profile must be 'host' or 'web'")
+        self.profile = profile
+        self._context = ""
+        self._http_path = (
+            "host.services.endpoints.http"
+            if profile == "host"
+            else "web.endpoints.http"
+        )
+        super().__init__(fields)
+        scopes = frozenset(Scope) if profile == "host" else frozenset({Scope.ENDPOINT})
+        self.supports = self.supports | scopes
+
+    def _field_defaults(self) -> Mapping[str, ProviderField]:
+        if self.profile == "host":
+            return {
+                **self._default_fields,
+                "service.protocol": ProviderField("host.services.protocol", str),
+                "service.port": ProviderField("host.services.port", int),
+                "network.country": ProviderField("host.location.country", str),
+                "tls.present": ProviderField(
+                    "host.services.tls.version_selected",
+                    str,
+                    text_ops=frozenset({Op.EXISTS}),
+                ),
+                "http.body": ProviderField("host.services.endpoints.http.body", str),
+            }
+        return {
+            **self._web_fields,
+            "endpoint.type": ProviderField("web.endpoints.endpoint_type", str),
+            "service.port": ProviderField("web.port", int),
+            "tls.present": ProviderField(
+                "web.tls.version_selected", str, text_ops=frozenset({Op.EXISTS})
+            ),
+            "http.body": ProviderField("web.endpoints.http.body", str),
+        }
+
+    def _target(self, field: Field) -> ProviderField | None:
+        target = super()._target(field)
+        if target is None or not self._context:
+            return target
+        prefix = f"{self._context}."
+        if not target.name.startswith(prefix):
+            raise UnsupportedOperation(
+                f"{self.name} field {field} is outside {self._context} scope"
+            )
+        exact = target.exact_name
+        if exact is not None:
+            if not exact.startswith(prefix):
+                raise UnsupportedOperation(
+                    f"{self.name} exact field is outside {self._context} scope"
+                )
+            exact = exact.removeprefix(prefix)
+        return replace(target, name=target.name.removeprefix(prefix), exact_name=exact)
+
+    def scoped(self, scope: Scope, child: Expression, *, strict: bool = True) -> str:
+        scopes = {
+            Scope.ENDPOINT: "host.services.endpoints"
+            if self.profile == "host"
+            else "web.endpoints",
+        }
+        if self.profile == "host":
+            scopes[Scope.SERVICE] = "host.services"
+        path = scopes.get(scope)
+        if path is None or (self._context and not path.startswith(f"{self._context}.")):
+            raise UnsupportedOperation(
+                f"{self.name} cannot nest {scope.value} inside {self._context or self.profile}"
+            )
+        label = path.removeprefix(f"{self._context}.") if self._context else path
+        engine = copy(self)
+        engine._context = path
+        compiled = Query(child).compile(engine, strict=strict)
+        return (
+            f"{label}:{compiled}"
+            if isinstance(child, Junction)
+            else f"{label}:({compiled})"
+        )
 
     def _header_target(self, name: str) -> ProviderField:
         return ProviderField(
-            "host.services.endpoints.http.headers",
+            f"{self._http_path}.headers",
             str,
             key=name,
             text_ops=self._text_ops,
@@ -79,6 +195,8 @@ class Censys(ProviderAdapter):
         assert isinstance(expr.value, str)
         if expr.op is Op.EQ:
             return f"{target}={quote_literal(expr.value)}"
+        if expr.op is Op.MATCH:
+            return f"{target}:{quote_literal(expr.value)}"
         if expr.op is Op.CONTAINS:
             return f"{target}=~{_censys_regex(expr.value)}"
         if expr.op is Op.PREFIX:

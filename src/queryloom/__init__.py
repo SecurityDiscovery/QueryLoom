@@ -22,7 +22,10 @@ from .model import (
     Logic,
     Op,
     Query,
+    Scope,
+    Scoped,
     UnsupportedOperation,
+    endpoint,
     header,
     http,
     integer,
@@ -30,6 +33,7 @@ from .model import (
     service,
     text,
     tls,
+    within,
 )
 
 censys: Censys = _censys
@@ -53,10 +57,13 @@ __all__ = [
     "Op",
     "ProviderField",
     "Query",
+    "Scope",
+    "Scoped",
     "Shodan",
     "UnsupportedOperation",
     "ZoomEye",
     "censys",
+    "endpoint",
     "fofa",
     "header",
     "http",
@@ -68,5 +75,6 @@ __all__ = [
     "shodan",
     "text",
     "tls",
+    "within",
     "zoomeye",
 ]
