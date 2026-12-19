@@ -20,7 +20,7 @@ Issues = "https://github.com/SecurityDiscovery/QueryLoom/issues"
 Security = "https://github.com/SecurityDiscovery/QueryLoom/security/policy"
 
 [build-system]
-requires = ["uv_build>=0.13,<0.14"]
+requires = ["uv_build>=0.13.16,<0.14"]
 build-backend = "uv_build"
 
 [dependency-groups]
