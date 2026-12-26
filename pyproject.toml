@@ -24,7 +24,7 @@ requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.11", "mypy>=1.15"]
+dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.11", "mypy>=2.5.0"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "PT", "C4"]
